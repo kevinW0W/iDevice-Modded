@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: Existing release tag to rebuild; leave blank to create a release for the project version from main.
+        description: Existing tag (e.g. v0.1.15) rebuilds and replaces only that release's installer. Leave blank after updating the version on main to create a new release.
         required: false
         type: string
         default: ""
