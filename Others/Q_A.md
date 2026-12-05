@@ -18,6 +18,7 @@ between Windows releases.
 - [Accounts and app restrictions](#accounts-and-app-restrictions)
 - [Logs and reports](#logs-and-reports)
 - [Build and development](#build-and-development)
+- [Other platforms](#other-platforms)
 
 ## Before you start
 
@@ -564,3 +565,18 @@ floating view, or both.
 Stop before deleting pairing records, changing broad Windows permissions, or disabling security
 software. Gather the exact versions, reproduction steps, and redacted relevant logs, then submit a
 bug report. If possible, mention whether the same iPhone works with Apple's device software.
+
+## Other platforms
+
+### 82. Does iDesktop support Linux? How can Linux users install it?
+
+Not natively. iDesktop and its installer currently support 64-bit Windows 10 (1809 or newer) and
+Windows 11. The `.bat` launchers and `.ps1` installer scripts are Windows-specific; they are not
+Linux install scripts, and changing them to `.sh` alone would not make the app compatible. The app
+also relies on Windows APIs and Microsoft Edge window integration.
+
+The current option is to run iDesktop on a supported Windows computer. A Windows 10/11 virtual
+machine on Linux might work only if it can pass the iPhone's USB connection through, but this
+setup is not officially tested. Download the Windows installer from the
+[GitHub Releases page](https://github.com/kevinW0W/iDevice-Modded/releases) and run it inside
+Windows. There is no supported native Linux installation guide yet.
