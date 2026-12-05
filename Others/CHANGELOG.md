@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.15
+
+### Added
+
+- Added game key mappings with tap and gesture targets plus a WASD stick, shared across HD, Lite, and floating views.
+
+### What's Fixed
+
+- Kept the viewer control dock centered and the live screen auto-fitted across layouts; clarified the More controls.
+- Added an optional Apple Mobile Device Service restart and device re-detection when no iPhone is found.
+
 ## 0.1.12
 
 ### What's Fixed

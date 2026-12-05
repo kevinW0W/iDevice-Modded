@@ -29,7 +29,7 @@
 - **Desktop controls**: tap, swipe, scroll, type, and use shortcuts for Home, App Switcher, Control Center, Notifications, Spotlight, Siri, and more.
 - **Audio and clipboard**: play phone audio on the PC and sync text and images both ways.
 - **USB or Wi-Fi**: connect by cable first, then use a paired phone over the same network.
-- **Display tools**: auto-rotate, pinch zoom, screenshots, Desktop Mode, and a full-screen Big Screen view.
+- **Display tools**: the mirror auto-fits in the available viewer space and the control dock stays centered beneath it. **More** expands or collapses the side panels; also includes auto-rotate, pinch zoom, screenshots, Desktop Mode, and a full-screen Big Screen view.
 
 Everything runs locally. Nothing is sent anywhere but between your PC and your phone.
 
@@ -87,6 +87,7 @@ The phone then appears on your desktop. From now on, opening iDesktop goes strai
 | Desktop Mode | Controls > Desktop Mode: extra-small, iPad-like text (click again to restore your text size) |
 | Screenshot | Ctrl+P, saved to Downloads at full resolution |
 | Keyboard | Just type. Alt = ⌘, Ctrl+L = lock, Ctrl+[ / ] = volume, Ctrl+S = Siri. Windows-key shortcuts work normally when iDesktop is out of focus; while it is focused, press Ctrl+Alt+Shift+Win to toggle Windows-key capture. |
+| Game key mappings | **Key Mapping** in the toolbar or **Controls > Game Key Mapping**: place tap targets and a WASD stick on the phone screen. |
 | On-screen keyboard | Ctrl+K or Controls > Show / hide keyboard. iOS hides it while a hardware keyboard (iDesktop) is attached; this toggles it back |
 | Classic window | Controls > Classic window (toolbar, accessibility and clipboard panels) |
 
@@ -104,6 +105,7 @@ The floating controls are stacked vertically beside the phone: **⋯**, pushpin,
 | **Spotlight** | Opens search on the home screen. |
 | **Siri** | Holds the side button to start Siri (Ctrl+S). |
 | **Show / hide keyboard** | Shows or hides the iPhone's own keyboard in text fields (Ctrl+K). iOS doesn't tell iDesktop which way it is, so the button just flips it. iOS hides it while your PC keyboard is connected, which iDesktop always is, so use this if you want it back. |
+| **Game Key Mapping** | Opens the shared tap-target and WASD-stick editor; it opens in a separate window while floating. |
 | **Zoom in / Zoom out** | A two-finger pinch at the centre of the screen. Ctrl + mouse wheel pinches where the mouse is. *Needs Automation.* |
 | **Screenshot** | Saves the phone's screen to Downloads at full resolution (Ctrl+P). |
 | **Desktop Mode** | Switches the phone to extra-small text, so apps fit more on screen, a bit like an iPad. Click again to restore your text size. |
@@ -149,6 +151,12 @@ iOS hides its passcode keypad from screen mirroring, so on the lock screen or th
 ### Lite mode
 
 During a phone or FaceTime call (or whenever an app is using the camera or microphone), iOS stops sending the HD video. With Automation on, iDesktop switches to **Lite mode** by itself: the phone stays live on your desktop and you keep controlling it as normal, at a lower frame rate and resolution. HD comes back automatically once the call ends. Without Automation you'll see a "paused during your call" message until then.
+
+### Game key mappings
+
+Open **Key Mapping** in the toolbar to edit directly in the Classic viewer. In Floating mode, choose **Controls > Game Key Mapping** to open a separate editor window and keep the phone uncluttered. Add a mapping, click the live preview to place its target, select **Record key**, then press a key and save. Choose an action for a tap, hold, long press, double tap, or swipe; swipe mappings have a separately editable end point. Drag targets to reposition them, and use **Place WASD stick** for continuous directional input. The saved layout is shared by HD, Lite, and floating views on this PC.
+
+The viewer's native touch input is single-finger: only one control can touch the phone at a time. WASD steers one continuous touch; a mapped action releases it while tapping, holding, or swiping its target, then resumes steering if a direction key is still held. Mappings are saved locally in the viewer and are not organized into per-game profiles.
 
 ### Sound
 

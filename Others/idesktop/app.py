@@ -45,14 +45,46 @@ def start_keyboard_capture() -> None:
     atexit.register(stop_keyboard_capture)
 
 
-def msg(text: str, title: str = "iDesktop", error: bool = False, retry: bool = False) -> bool:
-    """Show a message box (always: the launcher usually runs windowless). With retry=True,
-    returns True when the user picks Retry."""
+def msg(text: str, title: str = "iDesktop", error: bool = False, retry: bool = False,
+        yes_no: bool = False) -> bool:
+    """Show a message box (the launcher usually runs windowless). Return whether the requested
+    Retry or Yes action was chosen."""
     print(text, flush=True)
     if os.name != "nt":
         return False
-    flags = (0x10 if error else 0x40) | (0x05 if retry else 0)  # MB_ICONERROR/INFO | MB_RETRYCANCEL
-    return ctypes.windll.user32.MessageBoxW(None, text, title, flags | 0x40000) == 4  # topmost; IDRETRY
+    buttons = 0x04 if yes_no else 0x05 if retry else 0  # MB_YESNO / MB_RETRYCANCEL
+    flags = (0x10 if error else 0x40) | buttons
+    response = ctypes.windll.user32.MessageBoxW(None, text, title, flags | 0x40000)
+    return response == (6 if yes_no else 4)  # topmost; IDYES / IDRETRY
+
+
+def restart_usbmuxd(log=print) -> bool:
+    """Ask Windows for elevation, restart Apple's device service, and wait for it to return."""
+    if os.name != "nt":
+        return False
+    log("Requesting an Apple Mobile Device Service restart...")
+    script = "Restart-Service -Name 'Apple Mobile Device Service' -Force -ErrorAction Stop"
+    result = ctypes.windll.shell32.ShellExecuteW(
+        None, "runas", "powershell.exe", f'-NoProfile -Command "{script}"', None, 0,
+    )
+    if result <= 32:
+        log("Windows did not start the elevated service restart.")
+        return False
+    saw_stop = False
+    for _ in range(100):
+        running = usbmuxd_running()
+        if not running:
+            saw_stop = True
+        elif saw_stop:
+            log("Apple Mobile Device Service restarted.")
+            return True
+        time.sleep(0.25)
+    if usbmuxd_running():
+        # Some service builds restart too quickly for the local port poll to catch the brief stop.
+        log("Apple Mobile Device Service is responding; retrying device discovery.")
+        return True
+    log("Apple Mobile Device Service did not report a completed restart.")
+    return False
 
 
 def single_instance() -> bool:
@@ -452,8 +484,13 @@ def _main() -> None:
     dm = DeviceManager(print)
     pick = pick_transport(dm)
     if not pick:
-        msg("No iPhone found. Plug it in by USB, unlock it, and tap Trust.", error=True)
-        return
+        if msg("No iPhone was found. Would you like to restart Apple Mobile Device Service and try again?",
+               "iDesktop device check", error=True, yes_no=True):
+            if restart_usbmuxd():
+                pick = pick_transport(dm)
+        if not pick:
+            msg("No iPhone found. Plug it in by USB, unlock it, and tap Trust.", error=True)
+            return
     udid, transport, ios, wifi_host = pick
     dm.cfg["ios"] = ios
     device.save_config(dm.cfg)

@@ -14,8 +14,13 @@ try { for (const s of ['left','right']) if (!localStorage.getItem('tray-'+s)) lo
  #brand, #brand-logo { display:none }
  #topbar { min-height:0; padding-top:4px; padding-bottom:4px }
  #stage-wrap { position:relative; left:var(--ext-center-shift, 0px); padding:4px 8px; gap:8px }
- #bottom-row { flex-wrap:wrap; justify-content:center; gap:4px }
+ #bottom-row { position:relative; left:var(--ext-dock-shift, 0px); box-sizing:border-box;
+   max-width:min(100%, var(--ext-dock-max-width, 100%)); flex-wrap:wrap; justify-content:center; gap:4px }
  #bottom-row .btn { padding:4px 10px; font-size:12px }
+ @media (min-width: 901px) {
+   #workspace { align-items:stretch }
+   #stage-wrap { justify-content:safe center }
+ }
  @media (max-width: 900px) { body:not(.ext-more) #left-tray, body:not(.ext-more) #right-tray { display:none } }
  canvas { image-rendering:auto !important }
  /* Big Screen: fullscreen, no chrome, toolbar slides up when the mouse nears the bottom edge. */
@@ -41,6 +46,7 @@ try { for (const s of ['left','right']) if (!localStorage.getItem('tray-'+s)) lo
     the floating controls (winshape.py), so everything else is see-through desktop. */
  html:has(body.ext-compact), body.ext-compact { background:#000 !important; overflow:hidden; margin:0 }
  body.ext-compact #topbar, body.ext-compact #workspace { display:none !important }
+ body.ext-compact #bottom-row { display:none !important }
  #ext-phone, #ext-ctl { display:none }
  body.ext-compact #ext-phone { display:block; position:fixed; top:0; box-sizing:border-box; touch-action:none;
    background:linear-gradient(140deg,#a4a19a 0%,#55534f 22%,#8d8a84 48%,#3e3c39 74%,#9c9993 100%); cursor:grab; z-index:10 }
@@ -70,10 +76,81 @@ try { for (const s of ['left','right']) if (!localStorage.getItem('tray-'+s)) lo
  .ext-fab:active, .ext-pill:active { background:#1b1b1f }
  .ext-fab { justify-content:center; border-radius:10px }
  .ext-fab.on { background:#1d2b40; color:#6cb4ff }
+ .ext-fab.disabled { opacity:.38; cursor:default; pointer-events:none }
  .ext-pill { padding:0 12px 0 11px; gap:9px; border-radius:8px; white-space:nowrap }
  .ext-pill.on { background:#1d2b40; color:#6cb4ff }
  .ext-pill.on:hover { background:#24354e }
  .ext-pill.needs-auto { opacity:.45 }
+ #ext-km-modal { position:fixed; inset:0; z-index:200; display:none; box-sizing:border-box; padding:20px;
+   color:#f4f6fb; background:#090b10f5; font:14px/1.4 "Segoe UI",system-ui,sans-serif }
+ #ext-km-modal.open { display:flex; flex-direction:column }
+ body.ext-keymap-open { overflow:hidden }
+ #ext-km-modal button, #ext-km-modal select, #ext-km-modal input { font:inherit }
+ #ext-km-modal button { color:inherit; cursor:pointer }
+ #ext-km-modal button:focus-visible, #ext-km-modal select:focus-visible, #ext-km-modal input:focus-visible {
+   outline:2px solid #65b7ff; outline-offset:2px }
+ .ext-km-header { display:flex; align-items:flex-start; justify-content:space-between; gap:16px; margin:0 auto 16px;
+   width:min(1500px,100%) }
+ .ext-km-title small { color:#80bfff; font-size:12px; font-weight:650; letter-spacing:.12em; text-transform:uppercase }
+ .ext-km-title h1 { margin:3px 0; font-size:26px; line-height:1.2 }
+ .ext-km-title p { margin:4px 0 0; color:#aeb8c8; font-size:13px }
+ .ext-km-close { width:40px; height:40px; border:1px solid #ffffff20; border-radius:12px; background:#ffffff0b;
+   font-size:22px !important }
+ .ext-km-layout { display:grid; grid-template-columns:minmax(0,1.4fr) minmax(340px,.8fr); gap:16px;
+   width:min(1500px,100%); min-height:0; flex:1; margin:0 auto }
+ .ext-km-preview-card, .ext-km-sidebar { min-width:0; min-height:0; border:1px solid #ffffff1a; border-radius:16px;
+   background:#141820; box-shadow:0 14px 40px #0005 }
+ .ext-km-preview-card { display:flex; flex-direction:column; padding:14px }
+ .ext-km-card-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:12px }
+ .ext-km-card-heading strong { font-size:15px }
+ .ext-km-card-heading span, .ext-km-footer { color:#9ca8ba; font-size:12px }
+ #ext-km-preview-wrap { position:relative; flex:1; min-height:220px; overflow:hidden; border-radius:12px;
+   background:radial-gradient(ellipse at center,#202938,#07090c 75%); touch-action:none }
+ #ext-km-preview-canvas { position:absolute; display:block; max-width:none; max-height:none; image-rendering:auto }
+ #ext-km-preview-markers { position:absolute; pointer-events:none }
+ .ext-km-marker { position:absolute; display:flex; align-items:center; justify-content:center; box-sizing:border-box;
+   min-width:38px; height:38px; padding:0 8px; border:2px solid #e8f4ff; border-radius:999px;
+   color:#fff; background:#1674dbd9; box-shadow:0 3px 12px #0009; font-size:12px; font-weight:700;
+   transform:translate(-50%,-50%); pointer-events:auto; touch-action:none; user-select:none; cursor:grab }
+ .ext-km-marker:active { cursor:grabbing }
+ .ext-km-marker.selected { border-color:#ffd166; box-shadow:0 0 0 3px #ffd16655,0 3px 12px #0009 }
+ .ext-km-marker.end { min-width:32px; height:32px; border-color:#ffd166; background:#bd593be8; font-size:10px }
+ .ext-km-path { position:absolute; height:3px; border-radius:2px; background:#ffd166d9; transform-origin:0 50%;
+   pointer-events:none }
+ .ext-km-preview-hint { margin:10px 2px 0; min-height:18px; color:#b9c5d5; font-size:12px }
+ .ext-km-sidebar { display:flex; flex-direction:column; overflow:hidden }
+ .ext-km-toolbar { display:flex; align-items:center; gap:8px; padding:12px; border-bottom:1px solid #ffffff16 }
+ .ext-km-toggle { display:flex; align-items:center; gap:8px; flex:1; font-weight:650 }
+ .ext-km-toggle input, .ext-km-row input { accent-color:#3797f5 }
+ .ext-km-button { min-height:34px; padding:6px 11px; border:1px solid #ffffff22; border-radius:9px; background:#252b36 }
+ .ext-km-button.primary { border-color:#398ee8; background:#176bc0; font-weight:650 }
+ .ext-km-button.danger { color:#ffb7b7 }
+ .ext-km-list { min-height:90px; max-height:34%; overflow:auto; padding:8px 10px; border-bottom:1px solid #ffffff16 }
+ .ext-km-empty { padding:18px 10px; color:#9ca8ba; text-align:center }
+ .ext-km-row { display:grid; grid-template-columns:auto minmax(0,1fr) auto auto; align-items:center; gap:8px;
+   margin-bottom:6px; padding:8px; border:1px solid transparent; border-radius:10px; background:#1b2029 }
+ .ext-km-row.selected { border-color:#398ee8; background:#1a2a3d }
+ .ext-km-key { min-width:36px; padding:5px 7px; border:1px solid #ffffff22; border-radius:7px;
+   background:#0b1018; color:#d4eaff; font-weight:700; text-align:center }
+ .ext-km-row-label { min-width:0; text-align:left; border:0; background:transparent; overflow:hidden; text-overflow:ellipsis }
+ .ext-km-row small { display:block; color:#9ca8ba }
+ .ext-km-row-action { padding:4px 6px; border:1px solid #ffffff20; border-radius:7px; background:#252b36 }
+ .ext-km-editor { display:grid; grid-template-columns:1fr 1fr; gap:10px; overflow:auto; padding:12px }
+ .ext-km-editor[hidden] { display:none }
+ .ext-km-editor h2 { grid-column:1/-1; margin:0; font-size:15px }
+ .ext-km-field { display:flex; flex-direction:column; gap:5px; color:#aeb8c8; font-size:12px }
+ .ext-km-field input, .ext-km-field select { min-width:0; height:36px; padding:6px 8px; border:1px solid #ffffff20;
+   border-radius:8px; color:#f4f6fb; background:#0f131a }
+ .ext-km-field.full { grid-column:1/-1 }
+ .ext-km-editor-actions { grid-column:1/-1; display:flex; flex-wrap:wrap; gap:7px }
+ #ext-km-status { grid-column:1/-1; min-height:18px; color:#a9d4ff; font-size:12px }
+ .ext-km-footer { width:min(1500px,100%); margin:12px auto 0; display:flex; justify-content:space-between; gap:12px }
+ @media (max-width:900px) {
+   #ext-km-modal { padding:12px }
+   .ext-km-layout { grid-template-columns:1fr; grid-template-rows:minmax(230px,1fr) minmax(260px,1fr) }
+   .ext-km-list { max-height:28% }
+   .ext-km-title h1 { font-size:22px }
+ }
  #ext-homebar { display:none }
  body.ext-compact #ext-homebar { position:fixed; z-index:12; box-sizing:border-box; align-items:center; justify-content:center;
    background:#26262b; box-shadow:inset 0 1px 0 #ffffff12; cursor:pointer; touch-action:none }
@@ -207,10 +284,49 @@ BODY_INJECT = """
     b.addEventListener('click', () => pinch(0.5, 0.5, s)); row.appendChild(b);
   }
 
-  { const b = document.createElement('button'); b.className = 'btn'; b.textContent = 'More'; b.id = 'ext-more-btn';
-    b.title = 'Show the full panels (rotate, screenshot, sound, clipboard, accessibility)';
-    b.addEventListener('click', () => { document.body.classList.toggle('ext-more'); window.fitCanvasToViewport(); });
-    row.appendChild(b); }
+  const moreBtn = document.createElement('button');
+  moreBtn.className = 'btn'; moreBtn.textContent = 'More'; moreBtn.id = 'ext-more-btn';
+  moreBtn.addEventListener('click', toggleMorePanels);
+  row.appendChild(moreBtn);
+  function panelIsOpen(side) {
+    return !document.getElementById(side + '-tray')?.classList.contains('collapsed');
+  }
+  function refreshMoreButton() {
+    const narrow = window.matchMedia('(max-width: 900px)').matches;
+    const expanded = narrow
+      ? document.body.classList.contains('ext-more')
+      : panelIsOpen('left') && panelIsOpen('right');
+    moreBtn.textContent = expanded ? 'Less' : 'More';
+    moreBtn.title = expanded ? 'Hide the full panels' :
+      'Show all panels (rotate, screenshot, sound, clipboard, accessibility)';
+    moreBtn.setAttribute('aria-expanded', String(expanded));
+  }
+  function toggleMorePanels() {
+    const narrow = window.matchMedia('(max-width: 900px)').matches;
+    const expanded = narrow
+      ? !document.body.classList.contains('ext-more')
+      : !(panelIsOpen('left') && panelIsOpen('right'));
+    document.body.classList.toggle('ext-more', expanded);
+    if (!narrow) {
+      for (const side of ['left', 'right']) {
+        const tray = document.getElementById(side + '-tray');
+        if (tray) tray.classList.toggle('collapsed', !expanded);
+        store('tray-' + side, expanded ? 'open' : 'collapsed');
+      }
+    } else if (expanded) {
+      for (const side of ['left', 'right']) {
+        const tray = document.getElementById(side + '-tray');
+        if (tray) tray.classList.remove('collapsed');
+        store('tray-' + side, 'open');
+      }
+    }
+    refreshMoreButton();
+    window.fitCanvasToViewport();
+  }
+  document.querySelectorAll('.tray-toggle').forEach((button) =>
+    button.addEventListener('click', refreshMoreButton));
+  window.addEventListener('resize', refreshMoreButton);
+  setTimeout(refreshMoreButton, 0);
 
   // Big Screen mode (button / Ctrl+B; Esc or the button again to leave).
   let hadFrame = null;
@@ -261,6 +377,771 @@ BODY_INJECT = """
   row.appendChild(deskBtn);
   const store = (k, v) => { try { v === undefined ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) {} };
   const stored = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+  function bindableKeyCode(code) {
+    return typeof code === 'string' &&
+      /^(Key[A-Z]|Digit[0-9]|Space|Arrow(Up|Down|Left|Right)|F([1-9]|1[0-2]))$/.test(code);
+  }
+  function keyCodeToHid(code) {
+    if (/^Key[A-Z]$/.test(code)) return 4 + code.charCodeAt(3) - 65;
+    if (/^Digit[1-9]$/.test(code)) return 29 + Number(code.slice(5));
+    if (code === 'Digit0') return 39;
+    if (code === 'Space') return 44;
+    if (code === 'ArrowRight') return 79;
+    if (code === 'ArrowLeft') return 80;
+    if (code === 'ArrowDown') return 81;
+    if (code === 'ArrowUp') return 82;
+    if (/^F([1-9]|1[0-2])$/.test(code)) return 57 + Number(code.slice(1));
+    return null;
+  }
+  function stickVector(keys) {
+    const x = Number(keys.has('KeyD')) - Number(keys.has('KeyA'));
+    const y = Number(keys.has('KeyS')) - Number(keys.has('KeyW'));
+    const length = Math.hypot(x, y);
+    return length > 1 ? [x / length, y / length] : [x, y];
+  }
+  function validKeymap(data) {
+    if (!data || data.version !== 1 || !Array.isArray(data.taps) || data.taps.length > 32 ||
+        (data.enabled !== undefined && typeof data.enabled !== 'boolean')) return null;
+    const taps = [], ids = new Set(), codes = new Set();
+    for (const item of data.taps) {
+      const action = item?.action || 'tap', duration = item?.duration ?? (action === 'tap' ? 65 : 500);
+      if (!item || typeof item.id !== 'string' || !item.id || item.id.length > 64 ||
+          (item.code !== '' && !bindableKeyCode(item.code)) ||
+          !Number.isFinite(item.x) || item.x < 0 || item.x > 1 ||
+          !Number.isFinite(item.y) || item.y < 0 || item.y > 1 ||
+          !['tap', 'hold', 'long', 'double', 'swipe'].includes(action) ||
+          (item.enabled !== undefined && typeof item.enabled !== 'boolean') ||
+          !Number.isInteger(duration) || duration < 50 || duration > 10000 ||
+          (action === 'swipe' &&
+            (!Number.isFinite(item.endX) || item.endX < 0 || item.endX > 1 ||
+             !Number.isFinite(item.endY) || item.endY < 0 || item.endY > 1)) ||
+          ids.has(item.id) || (item.code && codes.has(item.code))) return null;
+      if (item.code && data.stick !== null && ['KeyW', 'KeyA', 'KeyS', 'KeyD'].includes(item.code)) return null;
+      ids.add(item.id);
+      if (item.code) codes.add(item.code);
+      taps.push({id: item.id, code: item.code, x: item.x, y: item.y,
+                 action, enabled: item.enabled !== false, duration,
+                 endX: action === 'swipe' ? item.endX : item.x,
+                 endY: action === 'swipe' ? item.endY : item.y});
+    }
+    let stick = null;
+    if (data.stick !== null) {
+      const item = data.stick;
+      if (!item || !Number.isFinite(item.x) || item.x < 0 || item.x > 1 ||
+          !Number.isFinite(item.y) || item.y < 0 || item.y > 1) return null;
+      stick = {x: item.x, y: item.y};
+    }
+    return {version: 1, enabled: data.enabled !== false, taps, stick};
+  }
+  const emptyKeymap = () => ({version: 1, enabled: true, taps: [], stick: null});
+  let keymap = emptyKeymap();
+  try {
+    const saved = localStorage.getItem('ext-game-keymap-v1');
+    if (saved !== null) {
+      const parsed = validKeymap(JSON.parse(saved));
+      if (!parsed) {
+        report('Saved game key mappings have an unsupported or invalid format.');
+        toast('Saved key mappings are invalid; they were left unchanged');
+      } else keymap = parsed;
+    }
+  } catch (e) {
+    report('Could not read saved game key mappings: ' + e);
+    toast('Could not read saved key mappings');
+  }
+  const keyLayer = document.createElement('div');
+  keyLayer.id = 'ext-km-preview-markers';
+  const keyPanel = document.createElement('section');
+  keyPanel.id = 'ext-km-modal';
+  keyPanel.setAttribute('role', 'dialog');
+  keyPanel.setAttribute('aria-modal', 'true');
+  keyPanel.setAttribute('aria-hidden', 'true');
+  keyPanel.setAttribute('aria-label', 'Game key mapping editor');
+  keyPanel.innerHTML = '<header class="ext-km-header"><div class="ext-km-title">' +
+    '<small>iDesktop / Controls</small><h1>Game key mapping</h1>' +
+    '<p>Bind keyboard controls to points or gestures on the live screen.</p></div>' +
+    '<button id="ext-km-close-top" class="ext-km-close" type="button" aria-label="Close key mapping">×</button></header>' +
+    '<div class="ext-km-layout"><section class="ext-km-preview-card">' +
+    '<div class="ext-km-card-heading"><strong>Live screen preview</strong><span>Click a target to select; drag to reposition</span></div>' +
+    '<div id="ext-km-preview-wrap"><canvas id="ext-km-preview-canvas"></canvas><div id="ext-km-preview-markers"></div></div>' +
+    '<div id="ext-km-preview-hint" class="ext-km-preview-hint">Add a mapping, then choose its screen target.</div>' +
+    '</section><aside class="ext-km-sidebar"><div class="ext-km-toolbar">' +
+    '<label class="ext-km-toggle"><input id="ext-km-enabled" type="checkbox"> Enable mappings</label>' +
+    '<button class="ext-km-button primary" type="button" data-km="tap">Add mapping</button></div>' +
+    '<div id="ext-km-list" class="ext-km-list" aria-label="Saved mappings"></div>' +
+    '<div class="ext-km-toolbar"><button class="ext-km-button" type="button" data-km="stick">Place WASD stick</button>' +
+    '<button class="ext-km-button" type="button" data-km="move">Set target</button>' +
+    '<button class="ext-km-button" type="button" data-km="swipe-end">Set swipe end</button></div>' +
+    '<div id="ext-km-editor" class="ext-km-editor" hidden><h2 id="ext-km-editor-title">Mapping settings</h2>' +
+    '<label class="ext-km-field">Key<input id="ext-km-bind" readonly placeholder="Press Record key"></label>' +
+    '<button id="ext-km-record" class="ext-km-button" type="button">Record key</button>' +
+    '<label class="ext-km-field full">Action<select id="ext-km-action">' +
+    '<option value="tap">Tap</option><option value="hold">Hold until key release</option>' +
+    '<option value="long">Long press</option><option value="double">Double tap</option>' +
+    '<option value="swipe">Swipe</option></select></label>' +
+    '<label class="ext-km-field">Duration (ms)<input id="ext-km-duration" type="number" min="50" max="10000" step="50"></label>' +
+    '<label class="ext-km-field">Target<input id="ext-km-coords" readonly></label>' +
+    '<div class="ext-km-editor-actions"><button id="ext-km-save" class="ext-km-button primary" type="button">Save mapping</button>' +
+    '<button id="ext-km-delete" class="ext-km-button danger" type="button">Delete</button>' +
+    '<button id="ext-km-cancel" class="ext-km-button" type="button">Cancel</button></div>' +
+    '<span id="ext-km-status" role="status" aria-live="polite"></span></div></aside></div>' +
+    '<footer class="ext-km-footer"><span>Layouts save on this PC. Native touch supports one finger at a time.</span>' +
+    '<button class="ext-km-button primary" type="button" data-km="close">Done</button></footer>';
+  document.body.appendChild(keyPanel);
+  const previewWrap = keyPanel.querySelector('#ext-km-preview-wrap');
+  const previewCanvas = keyPanel.querySelector('#ext-km-preview-canvas');
+  const keyList = keyPanel.querySelector('#ext-km-list');
+  const editor = keyPanel.querySelector('#ext-km-editor');
+  const keyStatus = keyPanel.querySelector('#ext-km-status');
+  const bindInput = keyPanel.querySelector('#ext-km-bind');
+  const actionInput = keyPanel.querySelector('#ext-km-action');
+  const durationInput = keyPanel.querySelector('#ext-km-duration');
+  const coordInput = keyPanel.querySelector('#ext-km-coords');
+  const previewHint = keyPanel.querySelector('#ext-km-preview-hint');
+  previewWrap.appendChild(keyLayer);
+  const keymapButton = document.createElement('button');
+  keymapButton.className = 'btn';
+  keymapButton.type = 'button';
+  keymapButton.textContent = 'Key Mapping';
+  keymapButton.setAttribute('aria-pressed', 'false');
+  row.appendChild(keymapButton);
+  let keymapMode = false, placement = null, selectedTarget = null, bindTarget = null, draftTarget = null;
+  let joyKeys = new Set(), virtualTouch = null, actionBusy = false, recordingKey = false;
+  let tapQueue = Promise.resolve(), keymapDragging = null, longPressTimers = new Map(), heldMappedKeys = new Set();
+  const keyLabel = (code) => code ? code.replace(/^Key/, '').replace(/^Digit/, '') : '?';
+  function saveKeymap() {
+    try {
+      const validated = validKeymap(keymap);
+      if (!validated) {
+        report('Refused to save invalid game key mappings.');
+        toast('Invalid key mapping; it was not saved');
+        return false;
+      }
+      localStorage.setItem('ext-game-keymap-v1', JSON.stringify(validated));
+      return true;
+    } catch (e) {
+      report('Could not save game key mappings: ' + e);
+      toast('Could not save key mappings');
+      return false;
+    }
+  }
+  function screenPoint(x, y) {
+    const rect = canvas.getBoundingClientRect();
+    return touchCoords({clientX: rect.left + x * rect.width, clientY: rect.top + y * rect.height});
+  }
+  function positionKeymap() {
+    if (!keymapMode) return;
+    const source = window.__extKeymapPreviewSource?.() || canvas;
+    const sourceW = source === canvas ? (canvas.width || canvas.clientWidth) : (source.naturalWidth || canvas.width);
+    const sourceH = source === canvas ? (canvas.height || canvas.clientHeight) : (source.naturalHeight || canvas.height);
+    const wrap = previewWrap.getBoundingClientRect();
+    if (!sourceW || !sourceH || !wrap.width || !wrap.height) return;
+    const scale = Math.min((wrap.width - 24) / sourceW, (wrap.height - 24) / sourceH);
+    const width = Math.max(1, Math.floor(sourceW * scale)), height = Math.max(1, Math.floor(sourceH * scale));
+    if (previewCanvas.width !== sourceW || previewCanvas.height !== sourceH) {
+      previewCanvas.width = sourceW; previewCanvas.height = sourceH;
+    }
+    Object.assign(previewCanvas.style, {width: width + 'px', height: height + 'px',
+      left: Math.round((wrap.width - width) / 2) + 'px', top: Math.round((wrap.height - height) / 2) + 'px'});
+    Object.assign(keyLayer.style, {left: previewCanvas.style.left, top: previewCanvas.style.top,
+      width: width + 'px', height: height + 'px'});
+    drawKeymapPreview(source);
+    for (const target of keyLayer.children) positionTarget(target);
+    for (const path of keyLayer.querySelectorAll('.ext-km-path')) {
+      const item = keymap.taps.find((entry) => entry.id === path.dataset.id);
+      if (!item) continue;
+      const dx = (item.endX - item.x) * width, dy = (item.endY - item.y) * height;
+      Object.assign(path.style, {left: (item.x * 100) + '%', top: (item.y * 100) + '%',
+        width: Math.hypot(dx, dy) + 'px', transform: 'rotate(' + Math.atan2(dy, dx) + 'rad)'});
+    }
+  }
+  function drawKeymapPreview(source) {
+    if (!keymapMode || !previewCanvas.width || !previewCanvas.height) return;
+    const context = previewCanvas.getContext('2d');
+    context.drawImage(source, 0, 0, previewCanvas.width, previewCanvas.height);
+  }
+  function positionTarget(target) {
+    const {x, y} = target.dataset.part === 'end'
+      ? keymap.taps.find((entry) => entry.id === target.dataset.id) || {}
+      : target.dataset.type === 'stick'
+        ? keymap.stick || {}
+        : keymap.taps.find((entry) => entry.id === target.dataset.id) || {};
+    if (x === undefined || y === undefined) return;
+    const item = target.dataset.part === 'end'
+      ? keymap.taps.find((entry) => entry.id === target.dataset.id)
+      : target.dataset.type === 'stick' ? keymap.stick : keymap.taps.find((entry) => entry.id === target.dataset.id);
+    const px = target.dataset.part === 'end' ? item.endX : x;
+    const py = target.dataset.part === 'end' ? item.endY : y;
+    target.style.left = (px * 100) + '%'; target.style.top = (py * 100) + '%';
+  }
+  function setKeymapStatus(text) { keyStatus.textContent = text; }
+  function selectedMapping() {
+    return selectedTarget?.type === 'tap' ? keymap.taps.find((tap) => tap.id === selectedTarget.id) : null;
+  }
+  function selectKeyTarget(type, id, redraw = true) {
+    selectedTarget = {type, id};
+    if (redraw) renderKeymapTargets();
+    else {
+      for (const target of keyLayer.children)
+        target.classList.toggle('selected', target.dataset.type === type && target.dataset.id === id);
+      renderMappingList(); renderMappingEditor();
+    }
+  }
+  function addKeyTarget(type, point) {
+    const x = Math.max(0, Math.min(1, point.x)), y = Math.max(0, Math.min(1, point.y));
+    if (type === 'tap') {
+      if (keymap.taps.length >= 32) { setKeymapStatus('Limit reached (32 tap targets).'); return; }
+      const id = 'tap-' + Math.random().toString(36).slice(2, 10);
+      keymap.taps.push({id, code: '', x, y, action: 'tap', enabled: true, duration: 65, endX: x, endY: y});
+      selectKeyTarget('tap', id);
+      draftTarget = id;
+      bindTarget = id;
+      setKeymapStatus('Record a key and save this mapping.');
+    } else {
+      stopStick();
+      keymap.stick = {x, y};
+      selectKeyTarget('stick', 'stick');
+      bindTarget = null;
+      setKeymapStatus('WASD stick placed.');
+      saveKeymap();
+    }
+    placement = null;
+    renderKeymapTargets();
+  }
+  function editorPointerEvents(target, type, id, item, part = 'start') {
+    target.addEventListener('pointerdown', (e) => {
+      if (!keymapMode) return;
+      e.preventDefault(); e.stopPropagation();
+      selectKeyTarget(type, id, false);
+      keymapDragging = {target, item, type, part, moved: false, startX: e.clientX, startY: e.clientY};
+      target.setPointerCapture(e.pointerId);
+    });
+    target.addEventListener('pointermove', (e) => {
+      if (!keymapDragging || keymapDragging.target !== target) return;
+      const rect = previewCanvas.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      if (Math.hypot(e.clientX - keymapDragging.startX, e.clientY - keymapDragging.startY) > 3)
+        keymapDragging.moved = true;
+      if (!keymapDragging.moved) return;
+      const x = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+      const y = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
+      if (part === 'end') { item.endX = x; item.endY = y; }
+      else { item.x = x; item.y = y; }
+      positionKeymap();
+      coordInput.value = mappingCoordinates(item);
+    });
+    target.addEventListener('pointerup', (e) => {
+      if (!keymapDragging || keymapDragging.target !== target) return;
+      const moved = keymapDragging.moved; keymapDragging = null;
+      e.preventDefault(); e.stopPropagation();
+      if (moved) { saveKeymap(); renderKeymapTargets(); }
+    });
+  }
+  function mappingCoordinates(item) {
+    return Math.round(item.x * 100) + '%, ' + Math.round(item.y * 100) + '%';
+  }
+  function renderMappingList() {
+    keyList.replaceChildren();
+    if (!keymap.taps.length && !keymap.stick) {
+      const empty = document.createElement('div');
+      empty.className = 'ext-km-empty'; empty.textContent = 'No mappings yet. Add one to get started.';
+      keyList.appendChild(empty);
+      return;
+    }
+    for (const item of keymap.taps) {
+      const row = document.createElement('div');
+      row.className = 'ext-km-row' + (selectedTarget?.type === 'tap' && selectedTarget.id === item.id ? ' selected' : '');
+      const key = document.createElement('span');
+      key.className = 'ext-km-key'; key.textContent = keyLabel(item.code);
+      const select = document.createElement('button');
+      select.type = 'button'; select.className = 'ext-km-row-label';
+      select.innerHTML = '<strong></strong><small></small>';
+      select.querySelector('strong').textContent = item.action === 'long' ? 'Long press' :
+        item.action === 'double' ? 'Double tap' : item.action === 'hold' ? 'Hold' :
+        item.action === 'swipe' ? 'Swipe' : 'Tap';
+      select.querySelector('small').textContent = mappingCoordinates(item);
+      select.addEventListener('click', () => selectKeyTarget('tap', item.id));
+      const enabled = document.createElement('input');
+      enabled.type = 'checkbox'; enabled.checked = item.enabled; enabled.setAttribute('aria-label', 'Enable ' + keyLabel(item.code));
+      enabled.addEventListener('click', (e) => e.stopPropagation());
+      enabled.addEventListener('change', () => {
+        item.enabled = enabled.checked;
+        if (!item.enabled && virtualTouch?.kind === 'mapping' && virtualTouch.id === item.id)
+          releaseMappedAction(item);
+        saveKeymap(); renderKeymapTargets();
+      });
+      const remove = document.createElement('button');
+      remove.type = 'button'; remove.className = 'ext-km-row-action'; remove.textContent = 'Remove';
+      remove.addEventListener('click', () => removeMapping(item.id));
+      row.append(key, select, enabled, remove); keyList.appendChild(row);
+    }
+    if (keymap.stick) {
+      const row = document.createElement('div');
+      row.className = 'ext-km-row' + (selectedTarget?.type === 'stick' ? ' selected' : '');
+      const key = document.createElement('span');
+      key.className = 'ext-km-key'; key.textContent = 'WASD';
+      const select = document.createElement('button');
+      select.type = 'button'; select.className = 'ext-km-row-label';
+      select.innerHTML = '<strong>Joystick</strong><small></small>';
+      select.querySelector('small').textContent = mappingCoordinates(keymap.stick);
+      select.addEventListener('click', () => selectKeyTarget('stick', 'stick'));
+      const spacer = document.createElement('span');
+      const remove = document.createElement('button');
+      remove.type = 'button'; remove.className = 'ext-km-row-action'; remove.textContent = 'Remove';
+      remove.addEventListener('click', () => removeMapping('stick'));
+      row.append(key, select, spacer, remove); keyList.appendChild(row);
+    }
+  }
+  function removeMapping(id) {
+    if (id === 'stick') { stopStick(); keymap.stick = null; }
+    else {
+      const item = keymap.taps.find((entry) => entry.id === id);
+      if (item) {
+        const timer = longPressTimers.get(item.id);
+        if (timer) { clearTimeout(timer); longPressTimers.delete(item.id); }
+        heldMappedKeys.delete(item.code);
+        if (virtualTouch?.kind === 'mapping' && virtualTouch.id === id)
+          enqueueMappingAction(async () => { actionBusy = true; await releaseVirtualTouch(); actionBusy = false; });
+      }
+      keymap.taps = keymap.taps.filter((item) => item.id !== id);
+    }
+    if (selectedTarget?.id === id || (id === 'stick' && selectedTarget?.type === 'stick')) selectedTarget = null;
+    if (draftTarget === id) draftTarget = null;
+    bindTarget = null; saveKeymap(); renderKeymapTargets();
+  }
+  function renderMappingEditor() {
+    const item = selectedMapping();
+    editor.hidden = !item;
+    if (!item) return;
+    keyPanel.querySelector('#ext-km-editor-title').textContent = draftTarget === item.id ? 'New mapping' : 'Mapping settings';
+    bindInput.value = keyLabel(item.code);
+    actionInput.value = item.action;
+    durationInput.value = String(item.duration);
+    durationInput.closest('label').hidden = item.action === 'hold';
+    coordInput.value = mappingCoordinates(item);
+    keyPanel.querySelector('#ext-km-record').textContent = recordingKey ? 'Press a key...' : 'Record key';
+    keyPanel.querySelector('[data-km="swipe-end"]').hidden = item.action !== 'swipe';
+    keyPanel.querySelector('[data-km="move"]').textContent = 'Set target';
+    keyPanel.querySelector('#ext-km-delete').textContent = draftTarget === item.id ? 'Cancel' : 'Delete';
+  }
+  function renderKeymapTargets() {
+    keyLayer.replaceChildren();
+    for (const tap of keymap.taps) {
+      const target = document.createElement('button');
+      target.type = 'button'; target.className = 'ext-km-marker' +
+        (selectedTarget?.type === 'tap' && selectedTarget.id === tap.id ? ' selected' : '');
+      target.textContent = keyLabel(tap.code);
+      target.setAttribute('aria-label', keyLabel(tap.code) + ' ' + tap.action + ' target');
+      target.dataset.type = 'tap'; target.dataset.id = tap.id; target.dataset.part = 'start';
+      editorPointerEvents(target, 'tap', tap.id, tap);
+      keyLayer.appendChild(target);
+      if (tap.action === 'swipe') {
+        const path = document.createElement('div');
+        path.className = 'ext-km-path'; path.dataset.id = tap.id; keyLayer.appendChild(path);
+        const end = document.createElement('button');
+        end.type = 'button'; end.className = 'ext-km-marker end';
+        end.textContent = 'END'; end.dataset.type = 'tap'; end.dataset.id = tap.id; end.dataset.part = 'end';
+        end.setAttribute('aria-label', 'Swipe end point');
+        editorPointerEvents(end, 'tap', tap.id, tap, 'end'); keyLayer.appendChild(end);
+      }
+    }
+    if (keymap.stick) {
+      const target = document.createElement('button');
+      target.type = 'button'; target.className = 'ext-km-marker' +
+        (selectedTarget?.type === 'stick' ? ' selected' : '');
+      target.textContent = 'WASD';
+      target.setAttribute('aria-label', 'WASD joystick target');
+      target.dataset.type = 'stick'; target.dataset.id = 'stick';
+      editorPointerEvents(target, 'stick', 'stick', keymap.stick);
+      keyLayer.appendChild(target);
+    }
+    for (const path of keyLayer.querySelectorAll('.ext-km-path')) {
+      const item = keymap.taps.find((entry) => entry.id === path.dataset.id);
+      if (!item) continue;
+      const width = previewCanvas.clientWidth, height = previewCanvas.clientHeight;
+      const dx = (item.endX - item.x) * width, dy = (item.endY - item.y) * height;
+      Object.assign(path.style, {left: (item.x * 100) + '%', top: (item.y * 100) + '%',
+        width: Math.hypot(dx, dy) + 'px', transform: 'rotate(' + Math.atan2(dy, dx) + 'rad)'});
+    }
+    renderMappingList();
+    renderMappingEditor();
+    positionKeymap();
+  }
+  let keymapPopup = null, keymapPopupCloseHandler = null;
+  function restoreKeymapPopup(closePopup) {
+    const popup = keymapPopup;
+    if (!popup) return;
+    keymapPopup = null;
+    if (keymapPopupCloseHandler) popup.removeEventListener('beforeunload', keymapPopupCloseHandler);
+    keymapPopupCloseHandler = null;
+    popup.removeEventListener('keydown', handleKeymapKeydown, true);
+    popup.removeEventListener('resize', positionKeymap);
+    window.addEventListener('keydown', handleKeymapKeydown, true);
+    window.addEventListener('resize', positionKeymap);
+    document.body.appendChild(keyPanel);
+    if (closePopup && !popup.closed) popup.close();
+  }
+  function handleKeymapPopupUnload(popup) {
+    if (keymapPopup !== popup) return;
+    restoreKeymapPopup(false);
+    if (keymapMode) setKeymapMode(false);
+  }
+  function openKeymapPopup() {
+    if (keymapPopup && !keymapPopup.closed) {
+      keymapPopup.focus();
+      return true;
+    }
+    if (keymapPopup) restoreKeymapPopup(false);
+    const popup = window.open('about:blank', 'idevice-game-keymap',
+      'popup=yes,width=1280,height=850,resizable=yes');
+    if (!popup) return null;
+    keymapPopup = popup;
+    try {
+      const popupDocument = popup.document;
+      popupDocument.open();
+      popupDocument.write('<!doctype html><html><head><meta charset="utf-8"><title>Game key mapping</title></head><body></body></html>');
+      popupDocument.close();
+      popupDocument.documentElement.style.height = '100%';
+      popupDocument.body.style.cssText = 'margin:0;min-height:100vh;background:#090b10;overflow:hidden';
+      for (const style of document.head.querySelectorAll('style'))
+        popupDocument.head.appendChild(style.cloneNode(true));
+      popupDocument.body.appendChild(keyPanel);
+    } catch (error) {
+      report('Could not initialize game key mapping window: ' + error);
+      keymapPopup = null;
+      document.body.appendChild(keyPanel);
+      popup.close();
+      return false;
+    }
+    keymapPopupCloseHandler = () => handleKeymapPopupUnload(popup);
+    popup.addEventListener('beforeunload', keymapPopupCloseHandler, {once:true});
+    window.removeEventListener('keydown', handleKeymapKeydown, true);
+    popup.addEventListener('keydown', handleKeymapKeydown, true);
+    window.removeEventListener('resize', positionKeymap);
+    popup.addEventListener('resize', positionKeymap);
+    return true;
+  }
+  function setKeymapMode(on) {
+    const next = !!on;
+    if (next && !keymapMode && compactPref()) {
+      const popupResult = openKeymapPopup();
+      if (popupResult !== true) {
+        toast(popupResult === null
+          ? 'Allow pop-up windows to open Game Key Mapping'
+          : 'Could not initialize the Game Key Mapping window');
+        return;
+      }
+    }
+    if (next === keymapMode) {
+      if (next) keymapPopup?.focus();
+      return;
+    }
+    keymapMode = next;
+    if (keymapMode) {
+      joyKeys.clear(); releaseAllMappingTouches();
+      keyPanel.classList.add('open');
+      keyPanel.setAttribute('aria-hidden', 'false');
+      document.body.classList.add('ext-keymap-open');
+      selectedTarget = null; draftTarget = null; bindTarget = null;
+      renderKeymapTargets();
+      requestAnimationFrame(positionKeymap);
+      keyPanel.querySelector('#ext-km-close-top').focus();
+    } else {
+      keyPanel.classList.remove('open');
+      keyPanel.setAttribute('aria-hidden', 'true');
+      document.body.classList.remove('ext-keymap-open');
+      placement = null; recordingKey = false; bindTarget = null;
+      restoreKeymapPopup(true);
+      canvas.focus({preventScroll: true});
+    }
+    keymapButton.setAttribute('aria-pressed', String(keymapMode));
+    keymapButton.textContent = keymapMode ? 'Close Key Mapping' : 'Key Mapping';
+    placement = null;
+    if (keymapMode) positionKeymap();
+    if (keymapMode && compactPref() && menuOpen) setMenu(false);
+    refreshLabels();
+  }
+  keymapButton.addEventListener('click', () => setKeymapMode(!keymapMode));
+  keyPanel.addEventListener('click', (e) => {
+    const action = e.target.closest('button')?.dataset.km;
+    if (action === 'close') setKeymapMode(false);
+    else if (action === 'tap') { placement = 'tap'; previewHint.textContent = 'Click the phone preview to place a mapping target.'; }
+    else if (action === 'stick') { placement = 'stick'; previewHint.textContent = 'Click the preview to place or move the WASD stick.'; }
+    else if (action === 'move' && selectedTarget) {
+      placement = selectedTarget.type === 'stick' ? 'stick' : 'move';
+      previewHint.textContent = 'Click the preview to set the selected target position.';
+    } else if (action === 'swipe-end' && selectedMapping()?.action === 'swipe') {
+      placement = 'swipe-end'; previewHint.textContent = 'Click the preview to choose the swipe end point.';
+    }
+  });
+  keyPanel.querySelector('#ext-km-close-top').addEventListener('click', () => setKeymapMode(false));
+  keyPanel.querySelector('#ext-km-enabled').checked = keymap.enabled;
+  keyPanel.querySelector('#ext-km-enabled').addEventListener('change', (e) => {
+    keymap.enabled = e.target.checked;
+    if (!keymap.enabled) { joyKeys.clear(); releaseAllMappingTouches(); }
+    saveKeymap(); renderKeymapTargets();
+  });
+  keyPanel.querySelector('#ext-km-record').addEventListener('click', () => {
+    if (!selectedMapping()) return;
+    bindTarget = selectedMapping().id; recordingKey = true;
+    setKeymapStatus('Press an unmodified key to bind it. Esc cancels.');
+    renderMappingEditor();
+  });
+  keyPanel.querySelector('#ext-km-save').addEventListener('click', () => {
+    const item = selectedMapping();
+    if (!item) return;
+    if (!item.code) { setKeymapStatus('Record a key before saving this mapping.'); return; }
+    if (saveKeymap()) {
+      draftTarget = null; bindTarget = null;
+      setKeymapStatus('Mapping saved.');
+    }
+    renderKeymapTargets();
+  });
+  keyPanel.querySelector('#ext-km-delete').addEventListener('click', () => {
+    if (selectedTarget?.type === 'tap') removeMapping(selectedTarget.id);
+  });
+  keyPanel.querySelector('#ext-km-cancel').addEventListener('click', () => {
+    if (draftTarget) removeMapping(draftTarget);
+    else { selectedTarget = null; bindTarget = null; recordingKey = false; renderKeymapTargets(); }
+  });
+  actionInput.addEventListener('change', () => {
+    const item = selectedMapping();
+    if (!item) return;
+    const previousAction = item.action;
+    item.action = actionInput.value;
+    const timedTap = item.action === 'tap' || item.action === 'double';
+    item.duration = timedTap ? 65 :
+      (previousAction === 'tap' || previousAction === 'double' ? 500 : item.duration);
+    item.endX = item.endX ?? item.x; item.endY = item.endY ?? item.y;
+    renderKeymapTargets();
+  });
+  durationInput.addEventListener('change', () => {
+    const item = selectedMapping(), value = Number(durationInput.value);
+    if (!item) return;
+    if (!Number.isInteger(value) || value < 50 || value > 10000) {
+      setKeymapStatus('Duration must be between 50 and 10000 milliseconds.');
+      durationInput.value = String(item.duration);
+      return;
+    }
+    item.duration = value; renderKeymapTargets();
+  });
+  function handleKeymapKeydown(e) {
+    if (!keymapMode) return;
+    if (e.key === 'Escape') {
+      e.preventDefault(); e.stopImmediatePropagation();
+      if (recordingKey) { recordingKey = false; bindTarget = null; renderMappingEditor(); }
+      else setKeymapMode(false);
+      return;
+    }
+    if (recordingKey) {
+      e.preventDefault(); e.stopImmediatePropagation();
+      if (e.ctrlKey || e.shiftKey || e.altKey || e.metaKey || !bindableKeyCode(e.code)) {
+        setKeymapStatus('Use an unmodified letter, number, arrow, Space, or F1-F12 key.');
+        return;
+      }
+      const item = keymap.taps.find((tap) => tap.id === bindTarget);
+      if (!item) return;
+      if (keymap.taps.some((tap) => tap.id !== item.id && tap.code === e.code) ||
+          (keymap.stick && ['KeyW', 'KeyA', 'KeyS', 'KeyD'].includes(e.code))) {
+        setKeymapStatus('That key is already assigned to another control.');
+        return;
+      }
+      item.code = e.code; recordingKey = false;
+      bindInput.value = keyLabel(e.code);
+      setKeymapStatus('Key recorded. Save this mapping to keep it.');
+      renderKeymapTargets();
+      return;
+    }
+    if (e.key === 'Tab') {
+      const focusable = [...keyPanel.querySelectorAll('button:not([disabled]):not([hidden]), input:not([disabled]):not([hidden]), select:not([disabled]):not([hidden])')]
+        .filter((element) => element.offsetParent !== null);
+      const first = focusable[0], last = focusable[focusable.length - 1];
+      const activeElement = keyPanel.ownerDocument.activeElement;
+      if (e.shiftKey && (activeElement === first || !keyPanel.contains(activeElement))) {
+        e.preventDefault(); last?.focus();
+      } else if (!e.shiftKey && (activeElement === last || !keyPanel.contains(activeElement))) {
+        e.preventDefault(); first?.focus();
+      }
+      return;
+    }
+    if (e.key === '?' || e.ctrlKey || e.altKey || e.metaKey) {
+      e.preventDefault(); e.stopImmediatePropagation();
+    }
+  }
+  window.addEventListener('keydown', handleKeymapKeydown, true);
+  previewCanvas.addEventListener('pointerdown', (e) => {
+    if (!keymapMode || !placement || e.button !== 0) return;
+    e.preventDefault(); e.stopPropagation();
+    const rect = previewCanvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const point = {x: (e.clientX - rect.left) / rect.width, y: (e.clientY - rect.top) / rect.height};
+    if (placement === 'tap' || placement === 'stick') addKeyTarget(placement, point);
+    else if (placement === 'move') {
+      const item = selectedMapping();
+      if (item) { item.x = point.x; item.y = point.y; saveKeymap(); renderKeymapTargets(); }
+    } else if (placement === 'swipe-end') {
+      const item = selectedMapping();
+      if (item) { item.endX = point.x; item.endY = point.y; saveKeymap(); renderKeymapTargets(); }
+    }
+    placement = null;
+    previewHint.textContent = 'Click a target to select it, or drag it to reposition.';
+  });
+  keyPanel.addEventListener('change', (e) => {
+    if (e.target === actionInput || e.target === durationInput) saveKeymap();
+  });
+  renderKeymapTargets();
+  window.addEventListener('resize', positionKeymap);
+  setInterval(() => { if (keymapMode) positionKeymap(); }, 250);
+  window.addEventListener('keydown', (e) => {
+    if (!keymapMode && keymap.enabled && document.activeElement === canvas &&
+        !e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey) {
+      const mapping = keymap.taps.find((item) => item.enabled && item.code === e.code && item.code);
+      if (mapping) {
+        e.preventDefault(); e.stopImmediatePropagation();
+        if (!e.repeat) startMappedAction(mapping);
+        return;
+      }
+      if (keymap.stick && ['KeyW', 'KeyA', 'KeyS', 'KeyD'].includes(e.code)) {
+        e.preventDefault(); e.stopImmediatePropagation();
+        if (!e.repeat) { joyKeys.add(e.code); updateStick(); }
+      }
+    }
+  }, true);
+  window.addEventListener('keyup', (e) => {
+    const mapping = keymap.taps.find((item) => item.code === e.code && item.code);
+    const activeMapping = keymap.enabled && mapping?.enabled;
+    const stickKey = keymap.enabled && keymap.stick && ['KeyW', 'KeyA', 'KeyS', 'KeyD'].includes(e.code);
+    if (activeMapping || heldMappedKeys.has(e.code) || stickKey) {
+      e.preventDefault(); e.stopImmediatePropagation();
+      joyKeys.delete(e.code);
+      if (mapping && (activeMapping || heldMappedKeys.has(e.code))) releaseMappedAction(mapping);
+      updateStick();
+    }
+  }, true);
+  window.addEventListener('blur', () => { joyKeys.clear(); releaseAllMappingTouches(); });
+  window.addEventListener('keydown', (e) => { if (e.ctrlKey || e.shiftKey || e.altKey || e.metaKey) keyModifiers = true; }, true);
+  window.addEventListener('keyup', (e) => { keyModifiers = !!(e.ctrlKey || e.shiftKey || e.altKey || e.metaKey); }, true);
+  let keyModifiers = false;
+  const originalPostJson = window.postJson;
+  window.postJson = function (path, payload) {
+    if (path === '/key' && payload && Array.isArray(payload.usages)) {
+      const blocked = new Set();
+      if (keymapMode) for (const usage of payload.usages) blocked.add(usage);
+      else if (keymap.enabled && !keyModifiers) {
+        for (const tap of keymap.taps) if (tap.enabled && tap.code) blocked.add(keyCodeToHid(tap.code));
+        if (keymap.stick) for (const code of ['KeyW', 'KeyA', 'KeyS', 'KeyD']) blocked.add(keyCodeToHid(code));
+      }
+      const usages = payload.usages.filter((usage) => !blocked.has(usage));
+      if (usages.length !== payload.usages.length) payload = Object.assign({}, payload, {usages});
+    }
+    return originalPostJson(path, payload);
+  };
+  function stickScreenPoint() {
+    const rect = canvas.getBoundingClientRect(), vector = stickVector(joyKeys);
+    const radius = Math.min(rect.width, rect.height) * 0.12;
+    return screenPoint(keymap.stick.x + vector[0] * radius / rect.width,
+                       keymap.stick.y + vector[1] * radius / rect.height);
+  }
+  function updateStick() {
+    if (actionBusy || !keymap.stick || !keymap.enabled || (virtualTouch && virtualTouch.kind !== 'stick')) return;
+    if (!joyKeys.size) {
+      if (virtualTouch?.kind === 'stick') {
+        touch('release', virtualTouch.point.x, virtualTouch.point.y);
+        virtualTouch = null;
+      }
+      return;
+    }
+    const point = stickScreenPoint();
+    if (!virtualTouch) {
+      const center = screenPoint(keymap.stick.x, keymap.stick.y);
+      touch('contact', center.x, center.y);
+      virtualTouch = {kind: 'stick', point: center};
+    }
+    touch('contact', point.x, point.y);
+    virtualTouch.point = point;
+  }
+  function stopStick() {
+    joyKeys.clear();
+    if (virtualTouch?.kind === 'stick') {
+      touch('release', virtualTouch.point.x, virtualTouch.point.y);
+      virtualTouch = null;
+    }
+  }
+  function enqueueMappingAction(action) {
+    tapQueue = tapQueue.then(action).catch((e) => {
+      actionBusy = false;
+      report('Game key mapping touch failed: ' + e);
+      toast('Game control could not reach the phone');
+    });
+  }
+  async function releaseVirtualTouch() {
+    if (!virtualTouch) return;
+    const point = virtualTouch.point;
+    virtualTouch = null;
+    await touch('release', point.x, point.y);
+  }
+  function startMappedAction(mapping) {
+    heldMappedKeys.add(mapping.code);
+    if (mapping.action === 'hold' || mapping.action === 'long') {
+      enqueueMappingAction(async () => {
+        actionBusy = true;
+        await releaseVirtualTouch();
+        const point = screenPoint(mapping.x, mapping.y);
+        await touch('contact', point.x, point.y);
+        virtualTouch = {kind: 'mapping', id: mapping.id, point};
+        actionBusy = false;
+        if (mapping.action === 'long' && heldMappedKeys.has(mapping.code)) {
+          longPressTimers.set(mapping.id, setTimeout(() => releaseMappedAction(mapping), mapping.duration));
+        }
+      });
+      return;
+    }
+    enqueueMappingAction(async () => {
+      actionBusy = true;
+      await releaseVirtualTouch();
+      const point = screenPoint(mapping.x, mapping.y);
+      const tapOnce = async () => {
+        await touch('contact', point.x, point.y);
+        await sleep(mapping.duration);
+        await touch('release', point.x, point.y);
+      };
+      if (mapping.action === 'swipe') {
+        await touch('contact', point.x, point.y);
+        virtualTouch = {kind: 'mapping', id: mapping.id, point};
+        const end = screenPoint(mapping.endX, mapping.endY);
+        const steps = Math.max(6, Math.min(24, Math.round(mapping.duration / 30)));
+        for (let i = 1; i <= steps; i++) {
+          await sleep(mapping.duration / steps);
+          const next = {x: Math.round(point.x + (end.x - point.x) * i / steps),
+                        y: Math.round(point.y + (end.y - point.y) * i / steps)};
+          await touch('contact', next.x, next.y);
+          virtualTouch.point = next;
+        }
+        await releaseVirtualTouch();
+      } else {
+        await tapOnce();
+        if (mapping.action === 'double') { await sleep(80); await tapOnce(); }
+      }
+      actionBusy = false;
+      if (joyKeys.size) updateStick();
+    });
+  }
+  function releaseMappedAction(mapping) {
+    heldMappedKeys.delete(mapping.code);
+    const timer = longPressTimers.get(mapping.id);
+    if (timer) { clearTimeout(timer); longPressTimers.delete(mapping.id); }
+    if (mapping.action !== 'hold' && mapping.action !== 'long') return;
+    enqueueMappingAction(async () => {
+      actionBusy = true;
+      if (virtualTouch?.kind === 'mapping' && virtualTouch.id === mapping.id) await releaseVirtualTouch();
+      actionBusy = false;
+      if (joyKeys.size) updateStick();
+    });
+  }
+  function releaseAllMappingTouches() {
+    for (const timer of longPressTimers.values()) clearTimeout(timer);
+    longPressTimers.clear(); heldMappedKeys.clear();
+    enqueueMappingAction(async () => { actionBusy = true; await releaseVirtualTouch(); actionBusy = false; });
+  }
   async function setAx(key, value) {
     try {
       const r = await fetch('/accessibility/set', {method: 'POST', headers: {'Content-Type': 'application/json'},
@@ -557,6 +1438,15 @@ BODY_INJECT = """
   function centeredStageAvailableWidth(viewportWidth, leftWidth, rightWidth, padding) {
     return Math.max(100, viewportWidth - 2 * Math.max(leftWidth, rightWidth) - padding);
   }
+  function stageCanvasAvailableHeight(stageHeight, rowHeight, paddingTop, paddingBottom, gap) {
+    return Math.max(100, stageHeight - rowHeight - paddingTop - paddingBottom - gap);
+  }
+  function centeredDockOffset(screenLeft, screenWidth, dockLeft, dockWidth, currentOffset) {
+    return screenLeft + screenWidth / 2 - (dockLeft + dockWidth / 2 - currentOffset);
+  }
+  function toolbarMaxWidth(screenWidth, viewportWidth) {
+    return Math.max(screenWidth, Math.min(viewportWidth - 24, 760));
+  }
   window.fitCanvasToViewport = function () {
     // No video yet (e.g. iOS refusing to stream during a call): still draw the floating phone, at
     // the stream's size from the SPS or an iPhone's usual portrait shape, so it isn't just empty.
@@ -565,18 +1455,27 @@ BODY_INJECT = """
     try { if (compactLayout()) return; } catch (e) { report('compactLayout: ' + e.stack); }
     const frameOn = document.body.classList.contains('frame-on');
     const big = document.body.classList.contains('ext-big');
-    const top = big ? 0 : document.getElementById('topbar').getBoundingClientRect().height;
     const bottom = big ? 0 : row.getBoundingClientRect().height;
     const stacked = window.matchMedia('(max-width: 900px)').matches;
     const trayWidths = stacked ? [0, 0] : ['left-tray', 'right-tray']
       .map(id => document.getElementById(id)?.getBoundingClientRect().width || 0);
     const stageWrap = document.getElementById('stage-wrap');
     stageWrap.style.setProperty('--ext-center-shift', stageCenterOffset(...trayWidths) + 'px');
-    const vw = document.documentElement.clientWidth, vh = document.documentElement.clientHeight;
-    const pad = big ? 0 : 40;
-    const availW = big ? vw : centeredStageAvailableWidth(vw, ...trayWidths, pad);
-    const availH = vh - top - bottom - pad;
     const z = (typeof zoom === 'number' ? zoom : 1);
+    stageWrap.classList.toggle('zoomed', z > 1);
+    const vw = document.documentElement.clientWidth, vh = document.documentElement.clientHeight;
+    const fitPadding = big ? 0 : 40;
+    const availW = big ? vw : centeredStageAvailableWidth(vw, ...trayWidths, fitPadding);
+    const stageStyle = getComputedStyle(stageWrap);
+    const stagePaddingTop = parseFloat(stageStyle.paddingTop) || 0;
+    const stagePaddingBottom = parseFloat(stageStyle.paddingBottom) || 0;
+    const stageGap = parseFloat(stageStyle.rowGap) || parseFloat(stageStyle.gap) || 0;
+    const top = document.getElementById('topbar').getBoundingClientRect().height;
+    const availH = big ? vh : stacked
+      ? vh - top - bottom - fitPadding
+      : stageCanvasAvailableHeight(stageWrap.clientHeight, bottom, stagePaddingTop, stagePaddingBottom, stageGap);
+    const zoomResetButton = document.getElementById('zoom-reset');
+    if (zoomResetButton) zoomResetButton.textContent = Math.round(z * 100) + '%';
     const frameExtra = frameOn ? Math.max(10, Math.min(natW, natH) * 0.07) : 0;
     const scale = Math.min(availW / (natW + frameExtra),
                            availH / (natH + frameExtra)) * z;
@@ -588,6 +1487,13 @@ BODY_INJECT = """
     fs.setProperty('--screen-r', (shortSide * 0.125) + 'px');
     fs.setProperty('--bezel', Math.max(5, shortSide * 0.035) + 'px');
     fs.setProperty('--hw-t', Math.max(3, shortSide * 0.014) + 'px');
+    const screenRect = canvas.getBoundingClientRect();
+    const dockMaxWidth = toolbarMaxWidth(screenRect.width, vw);
+    row.style.setProperty('--ext-dock-max-width', dockMaxWidth + 'px');
+    const dockRect = row.getBoundingClientRect();
+    const currentDockOffset = parseFloat(row.style.getPropertyValue('--ext-dock-shift')) || 0;
+    row.style.setProperty('--ext-dock-shift', centeredDockOffset(
+      screenRect.left, screenRect.width, dockRect.left, dockRect.width, currentDockOffset) + 'px');
     positionNotch();
   };
   window.addEventListener('resize', () => {
@@ -596,6 +1502,7 @@ BODY_INJECT = """
   });
   if (typeof ResizeObserver === 'function') {
     const trayObserver = new ResizeObserver(() => window.fitCanvasToViewport());
+    trayObserver.observe(row);
     for (const id of ['left-tray', 'right-tray']) {
       const tray = document.getElementById(id);
       if (tray) trayObserver.observe(tray);
@@ -736,6 +1643,7 @@ BODY_INJECT = """
     notch: '<rect x="5" y="2.5" width="14" height="19" rx="3"/><path d="M9 5h6"/>',
     pin: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
     kbd: '<rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/>',
+    keys: '<circle cx="7" cy="7" r="2"/><circle cx="17" cy="7" r="2"/><circle cx="7" cy="17" r="2"/><circle cx="17" cy="17" r="2"/><path d="M9 7h6M7 9v6M17 9v6M9 17h6"/>',
     more: '<circle cx="5.5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="18.5" cy="12" r="1.2"/>',
   };
   const svg = (k) => '<svg viewBox="0 0 24 24">' + ICON[k] + '</svg>';
@@ -751,6 +1659,7 @@ BODY_INJECT = """
      ['search', 'Spotlight', () => gestures['Spotlight']()],
      ['siri', 'Siri', upClick('#bottom-row [data-btn="siri"]')],
      ['kbd', 'Show / hide keyboard', () => toggleKeyboard()],
+     ['keys', () => keymapMode ? 'Close Key Mapping' : 'Game Key Mapping', () => setKeymapMode(!keymapMode)],
      ['notch', () => notchLabel(), toggleProNotch]],
     [['zin', 'Zoom in', () => pinch(0.5, 0.5, 1.8)],
      ['zout', 'Zoom out', () => pinch(0.5, 0.5, 0.5)],
@@ -847,6 +1756,7 @@ BODY_INJECT = """
   basic.style.cssText = 'position:fixed;display:none;object-fit:fill;pointer-events:none;z-index:15;background:#000';
   document.body.appendChild(basic);
   let basicOn = false, streamStalled = false, callBlocked = false, basicSrcAt = 0;
+  window.__extKeymapPreviewSource = () => basicOn && basic.naturalWidth ? basic : canvas;
   // Reveal the basic feed only once its first picture has arrived (else it's just a black box);
   // until then the "paused during your call" message stays visible.
   const showBasic = (on) => { basic.style.visibility = on ? 'visible' : 'hidden';
@@ -866,6 +1776,7 @@ BODY_INJECT = """
     if (basicOn) placeBasic();
     if (disconnected) placeDisc();
     if (pausedShown) placeOver(paused, true);
+    positionKeymap();
   };
   function placeBasic() {
     const r = canvas.getBoundingClientRect();
@@ -1148,6 +2059,7 @@ BODY_INJECT = """
         p.el.title = notchTip();
       }
       if (p.icon === 'desk') p.el.classList.toggle('on', deskOn);
+      if (p.icon === 'keys') p.el.classList.toggle('on', keymapMode);
       if (p.icon === 'auto') p.el.classList.toggle('on', auto.wanted);
       if (p.icon === 'dim') p.el.classList.toggle('on', dimmed);
       p.el.classList.toggle('needs-auto', NEEDS_AUTO.has(p.icon) && !auto.running);
@@ -1157,16 +2069,22 @@ BODY_INJECT = """
   fab.innerHTML = svg('more'); extCtl.appendChild(fab);
   const pinFab = document.createElement('div'); pinFab.className = 'ext-fab';
   extCtl.appendChild(pinFab);
-  let pinOn = true;
+  let pinOn = true, compactOn = false;
   const updatePinButton = () => {
+    const enabled = compactOn;
+    pinFab.classList.toggle('disabled', !enabled);
+    pinFab.setAttribute('aria-disabled', enabled ? 'false' : 'true');
     pinFab.classList.toggle('on', pinOn);
-    pinFab.title = pinOn ? 'Always on top: on (click to turn off)' : 'Always on top: off (click to turn on)';
+    pinFab.title = enabled
+      ? (pinOn ? 'Always on top: on (click to turn off)' : 'Always on top: off (click to turn on)')
+      : 'Pin to window is available in Floating Phone mode';
     pinFab.setAttribute('aria-label', pinFab.title);
     pinFab.innerHTML = svg(pinOn ? 'pinWindowOn' : 'pinWindowOff');
   };
   updatePinButton();
   pinFab.addEventListener('click', async (e) => {
     e.stopPropagation();
+    if (!compactOn) return;
     const next = !pinOn;
     if (!await winCmd(next ? 'pin-on' : 'pin-off')) {
       report('Could not change the iDesktop pin setting.');
@@ -1192,7 +2110,7 @@ BODY_INJECT = """
   row.appendChild(notchButton);
   updateNotchState();
 
-  let compactOn = false, menuOpen = false;
+  let menuOpen = false;
   function setMenu(on) {
     menuOpen = on; fab.innerHTML = svg(on ? 'close' : 'more'); refreshLabels(); window.fitCanvasToViewport();
   }
@@ -1227,6 +2145,7 @@ BODY_INJECT = """
     const dpr = window.devicePixelRatio || 1;
     if (want !== compactOn) {
       compactOn = want; document.body.classList.toggle('ext-compact', want);
+      updatePinButton();
       if (want) {
         moveInto(canvas, extBezel); moveInto(frameNotch, extBezel);
         moveInto(document.getElementById('offline-overlay'), extBezel);
