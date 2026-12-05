@@ -11,6 +11,7 @@ from __future__ import annotations
 import ctypes
 import json
 import os
+import shutil
 import socket
 import subprocess
 import sys
@@ -24,7 +25,17 @@ Log = Callable[[str], None]
 
 TUNNELD = "http://127.0.0.1:49151"
 CREATE_NO_WINDOW = 0x08000000 if os.name == "nt" else 0
-CONFIG_DIR = Path(os.environ.get("APPDATA", Path.home())) / "iDesktop"
+
+
+def _config_dir() -> Path:
+    if sys.platform == "win32":
+        return Path(os.environ.get("APPDATA", Path.home())) / "iDesktop"
+    xdg_config = os.environ.get("XDG_CONFIG_HOME")
+    base = Path(xdg_config) if xdg_config and Path(xdg_config).is_absolute() else Path.home() / ".config"
+    return base / "iDesktop"
+
+
+CONFIG_DIR = _config_dir()
 _OLD_CONFIG_DIR = CONFIG_DIR.parent / "iphone-controller"   # pre-release name: carry the config over
 if not (CONFIG_DIR / "config.json").exists() and (_OLD_CONFIG_DIR / "config.json").exists():
     CONFIG_DIR.mkdir(parents=True, exist_ok=True)
@@ -97,6 +108,16 @@ def free_port(preferred: int) -> int:
 
 
 def usbmuxd_running() -> bool:
+    if sys.platform != "win32":
+        for path in ("/var/run/usbmuxd", "/run/usbmuxd"):
+            try:
+                with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+                    s.settimeout(0.5)
+                    if s.connect_ex(path) == 0:
+                        return True
+            except OSError:
+                continue
+        return False
     with socket.socket() as s:
         s.settimeout(0.5)
         return s.connect_ex(("127.0.0.1", 27015)) == 0
@@ -138,11 +159,22 @@ def _lan_hosts() -> list[str]:
     VPN-style /32s). On an iPhone hotspot (172.20.10.x, over Wi-Fi or USB) the phone is always
     172.20.10.1, so that's the only address worth trying there."""
     import ipaddress
-    cp = subprocess.run(["powershell", "-NoProfile", "-Command",
-                         "Get-NetIPAddress -AddressFamily IPv4 | ForEach-Object { \"$($_.IPAddress)/$($_.PrefixLength)\" }"],
-                        capture_output=True, text=True, timeout=20, creationflags=CREATE_NO_WINDOW)
+    if sys.platform == "win32":
+        cp = subprocess.run(["powershell", "-NoProfile", "-Command",
+                             "Get-NetIPAddress -AddressFamily IPv4 | ForEach-Object { \"$($_.IPAddress)/$($_.PrefixLength)\" }"],
+                            capture_output=True, text=True, timeout=20, creationflags=CREATE_NO_WINDOW)
+        addresses = cp.stdout.split()
+    else:
+        ip_command = shutil.which("ip")
+        if not ip_command:
+            return []
+        cp = subprocess.run([ip_command, "-o", "-4", "addr", "show", "scope", "global"],
+                            capture_output=True, text=True, timeout=20)
+        addresses = [parts[index + 1] for line in cp.stdout.splitlines()
+                     if (parts := line.split()) for index, value in enumerate(parts[:-1])
+                     if value == "inet"]
     hosts: list[str] = []
-    for line in cp.stdout.split():
+    for line in addresses:
         try:
             itf = ipaddress.ip_interface(line.strip())
         except ValueError:
@@ -228,14 +260,30 @@ def wda_alive(host: str, port: int = 8100, timeout: float = 2.0) -> bool:
 
 
 def start_tunneld_elevated(log: Log) -> bool:
-    """Launch `pymobiledevice3 remote tunneld` as Administrator (UAC prompt)."""
+    """Launch `pymobiledevice3 remote tunneld` with administrator/root authorization."""
     if tunneld_devices() is not None:
         return True
-    log("Starting tunneld as Administrator (approve the UAC prompt)...")
-    params = '-m pymobiledevice3 remote tunneld --wifi --usb'
-    rc = ctypes.windll.shell32.ShellExecuteW(None, "runas", _python(), params, None, 7)  # 7 = minimized
-    if rc <= 32:
-        log("UAC was declined or failed; tunneld not started.")
+    if sys.platform == "win32":
+        log("Starting tunneld as Administrator (approve the UAC prompt)...")
+        params = '-m pymobiledevice3 remote tunneld --wifi --usb'
+        rc = ctypes.windll.shell32.ShellExecuteW(None, "runas", _python(), params, None, 7)  # 7 = minimized
+        if rc <= 32:
+            log("UAC was declined or failed; tunneld not started.")
+            return False
+    elif sys.platform == "linux":
+        pkexec = shutil.which("pkexec")
+        if not pkexec:
+            log("Starting tunneld over Wi-Fi requires root privileges. Install polkit/pkexec, "
+                "or start pymobiledevice3 tunneld manually with root privileges.")
+            return False
+        try:
+            subprocess.Popen([pkexec, _python(), "-m", "pymobiledevice3", "remote", "tunneld",
+                              "--wifi", "--usb"], env=_env(), start_new_session=True)
+        except OSError as e:
+            log(f"Could not start tunneld with pkexec: {e}")
+            return False
+    else:
+        log("Elevated Wi-Fi tunnelling is supported only on Windows and Linux.")
         return False
     for _ in range(40):
         if tunneld_devices() is not None:
@@ -256,6 +304,8 @@ class DeviceManager:
     # ------------------------------------------------------------------ discovery
     def list_usb(self) -> list[dict]:
         if not usbmuxd_running():
+            if sys.platform == "linux":
+                raise RuntimeError("usbmuxd isn't running or the current user cannot access its socket.")
             raise RuntimeError("Apple Mobile Device Service isn't running. Plug the iPhone in and open "
                                "iTunes (or the Apple Devices app) once so Windows starts it.")
         devs = _json_out(pmd("usbmux", "list", "--usb", timeout=30))

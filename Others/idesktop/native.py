@@ -452,14 +452,19 @@ def _exit_when_tunnel_dies() -> None:
         logging.getLogger(name).addFilter(Watch())
 
 
-def patch_screen_stream(ext_port: int, wda_bundle: str | None = None, wda_port: int = 8100) -> None:
+def patch_screen_stream(
+    ext_port: int,
+    wda_bundle: str | None = None,
+    wda_port: int = 8100,
+    ctl_port: int = 0,
+) -> None:
     import asyncio
     from pymobiledevice3.remote.core_device import screen_stream as ss
 
     ss.VIEWER_JS_TEMPLATE = _patch_viewer_help_shortcut(ss.VIEWER_JS_TEMPLATE)
     global CTL_PORT, MJPEG_PORT
     from .device import free_port
-    CTL_PORT = free_port(ext_port + 10)
+    CTL_PORT = ctl_port or free_port(ext_port + 10)
     MJPEG_PORT = free_port(ext_port + 20)
     _Automation.load()
     ss.AACELDDecoder = FFmpegAACELDDecoder
@@ -572,6 +577,12 @@ def build_html(upstream: bytes, ext_port: int) -> bytes:
     import importlib
     layer = importlib.reload(viewer_layer)
     html = upstream.replace(b"</head>", layer.HEAD_INJECT.encode() + b"</head>", 1)
+    if sys.platform == "linux":
+        html = html.replace(
+            b"</head>",
+            b"<style>.ext-fab,#ext-to-compact{display:none!important}</style></head>",
+            1,
+        )
     body = (layer.BODY_INJECT.replace("__EXT_PORT__", str(ext_port)).replace("__CTL_PORT__", str(CTL_PORT))
             .replace("__BOOT_ID__", BOOT_ID)
             .replace("__MJPEG_PORT__", str(MJPEG_PORT)))
@@ -647,6 +658,18 @@ class Helper(BaseHTTPRequestHandler):
             log.warning("page: %s", str(body.get("msg"))[:800])
             return self._reply(200)
         if self.path.startswith("/window/"):
+            if sys.platform == "linux":
+                if self.path == "/window/cmd" and body.get("cmd") == "close":
+                    import urllib.request
+                    request = urllib.request.Request(
+                        f"http://127.0.0.1:{CTL_PORT}/shutdown", data=b"{}", method="POST"
+                    )
+                    try:
+                        urllib.request.urlopen(request, timeout=2).close()
+                    except OSError as e:
+                        return self._reply(503, f"Could not stop the viewer: {e}")
+                    return self._reply(200)
+                return self._reply(501, "Floating window controls are available on Windows only.")
             from . import winshape
             if self.path != "/window/move":
                 log.info("%s %s", self.path, json.dumps(body)[:300])
@@ -783,6 +806,8 @@ def main() -> None:
     ap.add_argument("--ext-port", type=int, default=8081)
     ap.add_argument("--wda-port", type=int, default=8100,
                     help="local port for WebDriverAgent (stream: relays it there; helper: uses it)")
+    ap.add_argument("--ctl-port", type=int, default=0,
+                    help="local control port shared by the stream and helper processes")
     ap.add_argument("--wda-bundle", help="launch this WDA runner on the stream tunnel")
     ap.add_argument("--wifi-host", help="phone's Wi-Fi IP: used when there is no USB route")
     ap.add_argument("--helper-only", action="store_true",
@@ -798,13 +823,15 @@ def main() -> None:
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
     if not a.helper_only:
-        patch_screen_stream(a.ext_port, a.wda_bundle, a.wda_port)
+        patch_screen_stream(a.ext_port, a.wda_bundle, a.wda_port, a.ctl_port)
         patch_userspace_dial_timeout()
         if a.wifi_host:
             patch_wifi_fallback(a.wifi_host)
     if a.helper_only:
         # Separate process on purpose: with --userspace, pymobiledevice3 runs its own network
         # stack in the stream process, and plain localhost HTTP to WDA from there is unreliable.
+        global CTL_PORT
+        CTL_PORT = a.ctl_port
         Helper.wda_port = a.wda_port
         Orientation(a.wda_port).start()
         threading.Thread(target=_remember_wifi_ip, args=(a.wda_port,), daemon=True).start()

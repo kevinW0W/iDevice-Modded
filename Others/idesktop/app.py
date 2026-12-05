@@ -14,6 +14,7 @@ import shutil
 import subprocess
 import sys
 import time
+import webbrowser
 from ctypes import wintypes
 from pathlib import Path
 
@@ -28,10 +29,13 @@ APP_WINDOW_POSITION = CONFIG_DIR / "app-window-position.json"
 NATIVE_MIN_IOS = 27
 CAMERA_BUSY = "camera-busy"
 keyboard_capture_process = None
+_MUTEX = None
 
 
 def start_keyboard_capture() -> None:
     global keyboard_capture_process
+    if os.name != "nt":
+        return
     hook = Path(__file__).with_name("keyboard_capture.py")
     if not hook.exists() or keyboard_capture_process is not None:
         return
@@ -51,7 +55,32 @@ def msg(text: str, title: str = "iDesktop", error: bool = False, retry: bool = F
     Retry or Yes action was chosen."""
     print(text, flush=True)
     if os.name != "nt":
-        return False
+        if sys.platform != "linux":
+            return False
+        try:
+            import tkinter as tk
+            from tkinter import messagebox
+        except ImportError as e:
+            print(f"Could not show a dialog: {e}", flush=True)
+            return False
+        try:
+            root = tk.Tk()
+            root.withdraw()
+        except tk.TclError as e:
+            print(f"Could not show a dialog: {e}", flush=True)
+            return False
+        try:
+            if yes_no:
+                return messagebox.askyesno(title, text, parent=root)
+            if retry:
+                return messagebox.askretrycancel(title, text, parent=root)
+            if error:
+                messagebox.showerror(title, text, parent=root)
+            else:
+                messagebox.showinfo(title, text, parent=root)
+            return False
+        finally:
+            root.destroy()
     buttons = 0x04 if yes_no else 0x05 if retry else 0  # MB_YESNO / MB_RETRYCANCEL
     flags = (0x10 if error else 0x40) | buttons
     response = ctypes.windll.user32.MessageBoxW(None, text, title, flags | 0x40000)
@@ -89,18 +118,32 @@ def restart_usbmuxd(log=print) -> bool:
 
 def single_instance() -> bool:
     """Named mutex: a second launch would open a second tunnel and knock out the first session."""
+    global _MUTEX
+    if sys.platform == "linux":
+        import fcntl
+        CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+        _MUTEX = open(CONFIG_DIR / "launcher.lock", "a+", encoding="utf-8")
+        try:
+            fcntl.flock(_MUTEX, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            _MUTEX.close()
+            _MUTEX = None
+            return False
+        return True
     if os.name != "nt":
         return True
-    global _MUTEX  # keep the handle for the life of the process
     _MUTEX = ctypes.windll.kernel32.CreateMutexW(None, False, "Local\\idesktop-launcher")
     return ctypes.windll.kernel32.GetLastError() != 183  # ERROR_ALREADY_EXISTS
 
 
 # ------------------------------------------------------------------ Apple service (iTunes)
 def ensure_usbmuxd(log=print) -> bool:
-    """The Microsoft Store iTunes only runs Apple Mobile Device Service while iTunes is open."""
+    """Check that the platform's iPhone USB multiplexing service is available."""
     if usbmuxd_running():
         return True
+    if sys.platform == "linux":
+        log("usbmuxd is not running. Install the usbmuxd package and make sure its service is active.")
+        return False
     log("Starting Apple's device service so Windows can talk to the iPhone...")
     title = "iTunes"
     try:
@@ -235,6 +278,10 @@ def _save_browser_window_position(process_id: int) -> None:
 
 
 def open_app_window(url: str) -> subprocess.Popen | None:
+    if sys.platform == "linux":
+        if not webbrowser.open(url, new=1):
+            raise RuntimeError("Could not open the viewer in the system's default browser.")
+        return None
     exe = find_browser()
     if not exe:
         os.startfile(url)
@@ -293,6 +340,7 @@ def run_native(udid: str, transport: list[str], wda_bundle: str | None, wifi_hos
     reconnects by itself."""
     procs: list[subprocess.Popen] = []
     port, ext_port, wda_port = device.free_port(8080), device.free_port(8091), device.free_port(8100)
+    ctl_port = device.free_port(ext_port + 10) if sys.platform == "linux" else 0
     cwd = str(Path(__file__).resolve().parents[1])
     LOGS.mkdir(parents=True, exist_ok=True)
 
@@ -301,6 +349,8 @@ def run_native(udid: str, transport: list[str], wda_bundle: str | None, wifi_hos
         # wda_port), so it keeps working over Wi-Fi after the cable is pulled.
         args = ["-m", "idesktop.native", "--port", str(port), "--ext-port", str(ext_port),
                 "--wda-port", str(wda_port)]
+        if ctl_port:
+            args += ["--ctl-port", str(ctl_port)]
         if wda_bundle:
             args += ["--wda-bundle", wda_bundle]
         if host:
@@ -311,8 +361,11 @@ def run_native(udid: str, transport: list[str], wda_bundle: str | None, wifi_hos
 
     try:
         hf = open(LOGS / "helper.log", "w", encoding="utf-8", errors="replace")
-        procs.append(subprocess.Popen([device._python(), "-m", "idesktop.native", "--helper-only",
-                                       "--ext-port", str(ext_port), "--wda-port", str(wda_port)],
+        helper_args = [device._python(), "-m", "idesktop.native", "--helper-only",
+                       "--ext-port", str(ext_port), "--wda-port", str(wda_port)]
+        if ctl_port:
+            helper_args += ["--ctl-port", str(ctl_port)]
+        procs.append(subprocess.Popen(helper_args,
                                       stdout=hf, stderr=subprocess.STDOUT, env=device._env(), cwd=cwd,
                                       creationflags=device.CREATE_NO_WINDOW))
         stream = start_stream(transport, wifi_host)
@@ -333,31 +386,36 @@ def run_native(udid: str, transport: list[str], wda_bundle: str | None, wifi_hos
             return False
         log(f"Streaming at {url}")
         win = open_app_window(url)
-        if win is None:
-            # No dedicated browser process to watch; keep serving until the stream process dies.
-            stream.wait()
-            return True
-        while win.poll() is None:
-            _save_browser_window_position(win.pid)
+
+        def browser_open() -> bool:
+            return win is None or win.poll() is None
+
+        while browser_open():
+            if win is not None:
+                _save_browser_window_position(win.pid)
             time.sleep(1)
             if stream.poll() is None:
                 continue
+            if win is None and stream.returncode == 0:
+                return True
             if stream.returncode == DISCONNECT_EXIT:
                 # The user clicked Disconnect: phone released, window kept. Wait for Reconnect
                 # (the viewer asks the helper, which drops a flag file) or for the window to close.
                 log("Disconnected by the user; waiting for Reconnect...")
                 flag = CONFIG_DIR / RECONNECT_FLAG
                 flag.unlink(missing_ok=True)
-                while win.poll() is None and not flag.exists():
-                    _save_browser_window_position(win.pid)
+                while browser_open() and not flag.exists():
+                    if win is not None:
+                        _save_browser_window_position(win.pid)
                     time.sleep(0.5)
                 flag.unlink(missing_ok=True)
-                if win.poll() is not None:
+                if not browser_open():
                     break
             log(f"Lost the phone (stream exit code {stream.returncode}); reconnecting...")
             nxt = None
-            while win.poll() is None and nxt is None:
-                _save_browser_window_position(win.pid)
+            while browser_open() and nxt is None:
+                if win is not None:
+                    _save_browser_window_position(win.pid)
                 try:
                     nxt = retarget() if retarget else (transport, wifi_host)
                 except Exception as e:
@@ -465,7 +523,7 @@ def main() -> None:
 
 
 def _main() -> None:
-    ap = argparse.ArgumentParser(description="Mirror and control an iPhone from Windows.")
+    ap = argparse.ArgumentParser(description="Mirror and control an iPhone from your desktop.")
     ap.add_argument("--classic", action="store_true", help="use the WDA/Tk viewer")
     a, rest = ap.parse_known_args()
 
@@ -479,11 +537,20 @@ def _main() -> None:
         return classic()
 
     if not ensure_usbmuxd():
-        msg("Couldn't start Apple's device service. Open iTunes once, then try again.", error=True)
+        if sys.platform == "linux":
+            msg("Couldn't connect to usbmuxd. Install it with your distribution's package manager "
+                "and make sure the service is running.", error=True)
+        else:
+            msg("Couldn't start Apple's device service. Open iTunes once, then try again.", error=True)
         return
     dm = DeviceManager(print)
     pick = pick_transport(dm)
     if not pick:
+        if sys.platform == "linux":
+            msg("No iPhone found. Connect it over USB, unlock it, and tap Trust on the phone. "
+                "Check that usbmuxd is running and the user has permission to access the device.",
+                error=True)
+            return
         if msg("No iPhone was found. Would you like to restart Apple Mobile Device Service and try again?",
                "iDesktop device check", error=True, yes_no=True):
             if restart_usbmuxd():

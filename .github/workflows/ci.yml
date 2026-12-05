@@ -44,3 +44,38 @@ jobs:
           }
       - name: End-to-end (mock WebDriverAgent, Tk viewer)
         run: python tools/e2e_test.py
+  linux:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: Others
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install Linux prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y dpkg-dev iproute2 python3-tk usbmuxd xdg-utils
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+      - name: Compile
+        run: python -m compileall -q idesktop tools
+      - name: Linux-specific smoke tests
+        run: python tools/linux_smoke_test.py
+      - name: Viewer JavaScript syntax
+        run: python tools/check_viewer_js.py
+      - name: Build Debian package
+        run: bash ../Linux/build-deb.sh
+      - name: Upload Debian package
+        uses: actions/upload-artifact@v4
+        with:
+          name: idesktop-ubuntu-24.04-amd64
+          path: Linux/dist/*.deb
+          if-no-files-found: error

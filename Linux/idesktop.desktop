@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=iDevice Modded
+Comment=Mirror and control an iPhone
+Exec=/usr/bin/idesktop
+TryExec=/usr/bin/idesktop
+Icon=idesktop
+Terminal=false
+Categories=Utility;Network;
+StartupWMClass=iDesktop

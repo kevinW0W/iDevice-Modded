@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.16
+
+### Added
+
+- Added experimental native Linux support with a shared app version, default-browser viewer, and Ubuntu 24.04 x86_64 Debian package.
+- Added Linux installation guidance and updated platform FAQs.
+
+### What's Fixed
+
+- Kept Linux-specific packaging separate from the Windows installer while preserving the existing Windows startup and installer paths.
+
 ## 0.1.15
 
 ### Added

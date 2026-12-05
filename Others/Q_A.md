@@ -570,21 +570,20 @@ bug report. If possible, mention whether the same iPhone works with Apple's devi
 
 ### 82. Does iDesktop support Linux? How can Linux users install it?
 
-Not natively. iDesktop and its installer currently support 64-bit Windows 10 (1809 or newer) and
-Windows 11. The `.bat` launchers and `.ps1` installer scripts are Windows-specific; they are not
-Linux install scripts, and changing them to `.sh` alone would not make the app compatible. The app
-also relies on Windows APIs and Microsoft Edge window integration.
+There is an **experimental native Linux path** using the same Python app source and your desktop's
+default browser. The Debian package targets Ubuntu 24.04 on x86_64; it is not a universal Linux
+installer. Other distributions can try the documented source install, but have not been tested.
+Linux needs a working `usbmuxd` service and device permissions; Windows-only floating-window
+controls are not available.
 
-The current option is to run iDesktop on a supported Windows computer. A Windows 10/11 virtual
-machine on Linux might work only if it can pass the iPhone's USB connection through, but this
-setup is not officially tested. Download the Windows installer from the
-[GitHub Releases page](https://github.com/kevinW0W/iDevice-Modded/releases) and run it inside
-Windows. There is no supported native Linux installation guide yet.
+See the [Linux installation and limitations guide](../Linux/README.md). For a stable supported
+setup, use the Windows installer from the
+[GitHub Releases page](https://github.com/kevinW0W/iDevice-Modded/releases).
 
 ### 83. I still want iDesktop to work on Linux. What can I do?
 
-For now, use a supported Windows 10/11 computer or a Windows VM with iPhone USB pass-through, as
-described above; there is no Linux command or script that makes the current release run natively.
-If you want a native Linux port, submit a [feature request](#80-where-can-i-suggest-a-feature)
-with your Linux distribution, desktop environment, and USB or Wi-Fi setup. A request does not
-guarantee that Linux support is planned or available.
+Try the [experimental Linux guide](../Linux/README.md), and report your distribution, desktop
+environment, iOS version, and whether you connected by USB or Wi-Fi if it does not work. The
+current Debian package targets Ubuntu 24.04 x86_64; support for other Linux setups is not
+guaranteed. For a known supported setup, use Windows 10/11 or a Windows VM with iPhone USB
+pass-through.

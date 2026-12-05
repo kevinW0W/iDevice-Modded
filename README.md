@@ -5,6 +5,8 @@
 <p align="center">
   <a href="https://github.com/kevinW0W/iDevice-Modded/releases/latest">Download for Windows</a>
   ·
+  <a href="Linux/README.md">Linux (experimental)</a>
+  ·
   <a href="Others/README.md">Full guide</a>
   ·
   <a href="Others/Q_A.md">Troubleshooting</a>
@@ -13,16 +15,19 @@
 # iDevice Modded
 
 An attributed community fork of [realxhabib/iDesktop](https://github.com/realxhabib/iDesktop).
-Mirror and control your iPhone from a Windows desktop using USB or Wi-Fi.
+Mirror and control your iPhone from a Windows or Linux desktop using USB or Wi-Fi.
 
 > **Compatibility:** The Windows installer is **64-bit only**. HD mirroring requires iOS 27 or
 > newer and a compatible HEVC decoder. See the [full guide](Others/README.md#requirements) for
 > setup details and the [troubleshooting guide](Others/Q_A.md) for common issues.
+> Linux support is experimental; see the [Linux guide](Linux/README.md) for supported setup and
+> known limitations.
 
 ## Download
 
-Get the latest installer from [GitHub Releases](https://github.com/kevinW0W/iDevice-Modded/releases/latest).
-The release page contains the Windows setup executable and release notes.
+Get the latest Windows installer or experimental Ubuntu Linux package from
+[GitHub Releases](https://github.com/kevinW0W/iDevice-Modded/releases/latest).
+Each shared-version release contains the available platform installers and release notes.
 
 The installer offers Start Menu and desktop shortcuts, installs to Program Files, and includes
 uninstall support. It detects compatible 64-bit Python 3.13 or can install its bundled runtime;

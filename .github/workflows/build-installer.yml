@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: Existing tag (e.g. v0.1.15) rebuilds and replaces only that release's installer. Leave blank after updating the version on main to create a new release.
+        description: Existing tag rebuilds that release. Leave blank after updating the shared version on main to create a new Windows and Linux release.
         required: false
         type: string
         default: ""
@@ -16,7 +16,27 @@ permissions:
   contents: write
 
 jobs:
+  build-linux:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: Others
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Linux package build tools
+        run: sudo apt-get update && sudo apt-get install -y dpkg-dev
+      - name: Build Ubuntu package
+        run: bash ../Linux/build-deb.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: iDevice-Modded-Ubuntu-24.04-x86_64
+          path: Linux/dist/*.deb
+          if-no-files-found: error
   build:
+    needs: build-linux
     runs-on: windows-latest
     defaults:
       run:
@@ -44,6 +64,10 @@ jobs:
           }
       - name: Build installer
         run: python tools/build_installer.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: iDevice-Modded-Ubuntu-24.04-x86_64
+          path: Others/dist
       - uses: actions/upload-artifact@v4
         with:
           name: iDevice-Modded-Windows-x64-Installer
@@ -95,6 +119,10 @@ jobs:
             throw "Could not read the change summary for $summaryRef."
           }
           $installer = "dist\iDevice-Modded-Setup-$version-x64.exe"
+          $linuxAsset = "dist\idesktop_${version}_amd64.deb"
+          if (-not (Test-Path $linuxAsset)) {
+            throw "Could not find the matching Linux package $linuxAsset."
+          }
           $releaseNotes = @"
           ![iDevice Modded](https://raw.githubusercontent.com/kevinW0W/iDevice-Modded/v$version/Others/assets/release-banner.png)
 
@@ -102,20 +130,21 @@ jobs:
 
           ## Download
           - **Windows x64 installer:** [iDevice-Modded-Setup-$version-x64.exe](https://github.com/kevinW0W/iDevice-Modded/releases/download/v$version/iDevice-Modded-Setup-$version-x64.exe)
+          - **Ubuntu 24.04 x86_64 package:** [idesktop_${version}_amd64.deb](https://github.com/kevinW0W/iDevice-Modded/releases/download/v$version/idesktop_${version}_amd64.deb)
 
           ## What's Fixed
           - $releaseSummary
 
-          **Requirements:** 64-bit Windows 10 (1809+) or Windows 11; HD mirroring requires iOS 27+ and HEVC decoding. See the [full guide](https://github.com/kevinW0W/iDevice-Modded/blob/v$version/Others/README.md) and [troubleshooting guide](https://github.com/kevinW0W/iDevice-Modded/blob/v$version/Others/Q_A.md).
+          **Requirements:** Windows x64 (Windows 10 1809+ or Windows 11), or experimental Ubuntu 24.04 x86_64. HD mirroring requires iOS 27+ and HEVC decoding. See the [full guide](https://github.com/kevinW0W/iDevice-Modded/blob/v$version/Others/README.md), [Linux guide](https://github.com/kevinW0W/iDevice-Modded/blob/v$version/Linux/README.md), and [troubleshooting guide](https://github.com/kevinW0W/iDevice-Modded/blob/v$version/Others/Q_A.md).
 
           This is an attributed GPL-3.0-or-later fork of [realxhabib/iDesktop](https://github.com/realxhabib/iDesktop).
           "@
           if ($env:GITHUB_EVENT_NAME -eq "push") {
-            gh release create "$targetTag" "$installer" --title "iDevice Modded $version" --notes $releaseNotes
+            gh release create "$targetTag" "$installer" "$linuxAsset" --title "iDevice Modded $version" --notes $releaseNotes
           } elseif (-not $rebuildExistingRelease) {
-            gh release create "$targetTag" "$installer" --target "$env:GITHUB_SHA" --title "iDevice Modded $version" --notes $releaseNotes
+            gh release create "$targetTag" "$installer" "$linuxAsset" --target "$env:GITHUB_SHA" --title "iDevice Modded $version" --notes $releaseNotes
           } else {
-            foreach ($oldAsset in @("iDesktop-Setup-$version-x64.exe", "iDevice-Modded-Setup-$version-x64.exe")) {
+            foreach ($oldAsset in @("iDesktop-Setup-$version-x64.exe", "iDevice-Modded-Setup-$version-x64.exe", "idesktop_${version}_amd64.deb")) {
               if ($assets -contains $oldAsset) {
                 gh release delete-asset "$targetTag" "$oldAsset" --yes
                 if ($LASTEXITCODE -ne 0) {
@@ -123,7 +152,7 @@ jobs:
                 }
               }
             }
-            gh release upload "$targetTag" "$installer"
+            gh release upload "$targetTag" "$installer" "$linuxAsset"
             if ($LASTEXITCODE -ne 0) {
               throw "Could not upload the updated installer to $targetTag."
             }

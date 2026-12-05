@@ -5,7 +5,7 @@
 <h1 align="center">iDesktop</h1>
 
 <p align="center">
-  <b>Use your iPhone from your Windows desktop.</b><br>
+  <b>Use your iPhone from your desktop.</b><br>
   A live phone mirror with PC controls, optional floating frame, and USB or Wi-Fi connectivity.
 </p>
 
@@ -37,13 +37,18 @@ Everything runs locally. Nothing is sent anywhere but between your PC and your p
 
 | | |
 |---|---|
-| PC | 64-bit Windows 10 (1809+) or Windows 11, with Microsoft Edge (preinstalled) |
+| PC | 64-bit Windows 10 (1809+) or Windows 11, with Microsoft Edge (preinstalled); or experimental Linux support (see the [Linux guide](../Linux/README.md)) |
 | iPhone | **iOS 27 or newer** for the HD mirror. iOS 17-26 only gets Lite mode (needs the [extra](#optional-extra-webdriveragent)). |
 | Apple driver | The [Apple Devices](https://apps.microsoft.com/detail/9NP83LWLPZ9K) app or iTunes from the Microsoft Store (the installer gets it for you) |
 | Video | A GPU that decodes HEVC, plus Microsoft's [HEVC Video Extensions](https://apps.microsoft.com/detail/9NMZLZ57R3T7) on most PCs |
 | Cable | A USB cable for the first start; after that, Wi-Fi works too |
 
 Tested on an iPhone 16 Pro Max running iOS 27.0.1 and on Windows 11. Reports from other setups are very welcome; please [open an issue](../../issues).
+
+Linux support is experimental and uses the same Python application source with Linux-specific
+device, browser, and packaging paths. The `.deb` package targets Ubuntu 24.04 x86_64; other
+distributions are not yet tested. The floating phone window and Windows-specific window
+controls are not available on Linux.
 
 ## Install
 
@@ -73,12 +78,13 @@ then run `python tools\build_installer.py` from `Others`. The build verifies Pyt
 installer checksum and puts the runtime and dependency wheels inside the generated
 `dist\iDevice-Modded-Setup-<version>-x64.exe`.
 
-The GitHub Actions **Create Installer** workflow also runs automatically when a version tag is
-pushed. To publish manually without pushing a tag, update the version in `pyproject.toml`,
+The GitHub Actions **Create Installer** workflow builds the Windows installer and Ubuntu 24.04
+Linux package for the same project version. It runs automatically when a version tag is pushed.
+To publish manually without pushing a tag, update the version in `pyproject.toml`,
 `idesktop/__init__.py`, and `installer/idesktop.iss`, commit and push those changes to `main`, then
 run **Create Installer** from the Actions tab with `main` selected and `release_tag` left blank.
-The workflow creates the matching `v<version>` tag and release. To rebuild an existing release,
-provide its matching tag in `release_tag`.
+The workflow creates the matching `v<version>` tag and release with both platform assets. To
+rebuild an existing release, provide its matching tag in `release_tag`.
 
 ## First start
 
