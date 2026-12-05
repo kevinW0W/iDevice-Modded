@@ -57,7 +57,28 @@ The existing no-admin PowerShell install remains available for development:
 irm https://raw.githubusercontent.com/kevinW0W/iDevice-Modded/main/Others/install.ps1 | iex
 ```
 
-The application source, build tools, and project files live in `Others`. Start Menu and desktop shortcuts launch the app through the windowless Python runtime directly, without an extra launcher script. The splash opens centered on first launch, remembers its last position, and returns to a connected monitor if the display layout changes. It uses custom draggable window chrome with matching minimize and close buttons, and does not stay above other apps. While startup continues, its taskbar button lets you restore the splash after minimizing it. The Edge app window also remembers its position, restores to a connected monitor, and opens centered on first launch in the usable desktop area, accounting for the taskbar and display scaling. The floating mirror stays minimized until you restore it. The root batch remains available for launching from a checkout or the installed app directory. To build the Windows installer from source, install Inno Setup 6 and 64-bit Python 3.13 on Windows, then run `python tools\build_installer.py` from `Others`. The build verifies Python's official installer checksum and puts the runtime and dependency wheels inside the generated `dist\iDevice-Modded-Setup-<version>-x64.exe`. The **Windows installer** GitHub Actions workflow also builds it on demand and for version tags.
+The application source, build tools, and project files live in `Others`. Start Menu and desktop
+shortcuts launch the app through the windowless Python runtime directly, without an extra launcher
+script. The splash opens centered on first launch, remembers its last position, and returns to a
+connected monitor if the display layout changes. It uses custom draggable window chrome with
+matching minimize and close buttons, and does not stay above other apps. While startup continues,
+its taskbar button lets you restore the splash after minimizing it. The Edge app window also
+remembers its position, restores to a connected monitor, and opens centered on first launch in the
+usable desktop area, accounting for the taskbar and display scaling. The floating mirror stays
+minimized until you restore it. The root batch remains available for launching from a checkout or
+the installed app directory.
+
+To build the Windows installer locally, install Inno Setup 6 and 64-bit Python 3.13 on Windows,
+then run `python tools\build_installer.py` from `Others`. The build verifies Python's official
+installer checksum and puts the runtime and dependency wheels inside the generated
+`dist\iDevice-Modded-Setup-<version>-x64.exe`.
+
+The GitHub Actions **Create Installer** workflow also runs automatically when a version tag is
+pushed. To publish manually without pushing a tag, update the version in `pyproject.toml`,
+`idesktop/__init__.py`, and `installer/idesktop.iss`, commit and push those changes to `main`, then
+run **Create Installer** from the Actions tab with `main` selected and `release_tag` left blank.
+The workflow creates the matching `v<version>` tag and release. To rebuild an existing release,
+provide its matching tag in `release_tag`.
 
 ## First start
 
