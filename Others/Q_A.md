@@ -580,3 +580,11 @@ machine on Linux might work only if it can pass the iPhone's USB connection thro
 setup is not officially tested. Download the Windows installer from the
 [GitHub Releases page](https://github.com/kevinW0W/iDevice-Modded/releases) and run it inside
 Windows. There is no supported native Linux installation guide yet.
+
+### 83. I still want iDesktop to work on Linux. What can I do?
+
+For now, use a supported Windows 10/11 computer or a Windows VM with iPhone USB pass-through, as
+described above; there is no Linux command or script that makes the current release run natively.
+If you want a native Linux port, submit a [feature request](#80-where-can-i-suggest-a-feature)
+with your Linux distribution, desktop environment, and USB or Wi-Fi setup. A request does not
+guarantee that Linux support is planned or available.
