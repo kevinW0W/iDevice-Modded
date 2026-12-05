@@ -344,61 +344,69 @@ double-tap, or swipe targets, and place a WASD stick. Mappings are shared across
 Floating views on this PC. Unlike some Android emulators, iDesktop supports only one active touch
 at a time and does not have per-game profiles.
 
+### 51. Is iDesktop compatible with gaming?
+
+Yes, for games that run on the connected iPhone and use touch controls. Use Game Key Mapping to
+bind keyboard keys to tap or swipe targets and a WASD stick. It is not an Android emulator or a
+full multi-touch controller: only one touch can be active at a time, so games that require
+simultaneous multi-touch may not work well. Compatibility also depends on each game's controls and
+rules.
+
 ## Automation and Lite mode
 
-### 51. What is Automation?
+### 52. What is Automation?
 
 Automation is the optional WebDriverAgent helper running on the iPhone. iDesktop uses it for
 features such as auto-rotation, pinch, and the fallback viewer during some calls. It is not required
 for basic HD mirroring and touch.
 
-### 52. The Automation button is missing.
+### 53. The Automation button is missing.
 
 The button appears only when iDesktop knows about a WebDriverAgent installation. Follow the
 optional WebDriverAgent setup in the README. If it is already installed, restart iDesktop and
 check `helper.log` for runner startup errors.
 
-### 53. iOS displays “Automation Running.”
+### 54. iOS displays “Automation Running.”
 
 This is iOS's notice while the WebDriverAgent test runner is active. Turn Automation off in
 iDesktop or stop/quit the helper. Holding both iPhone volume buttons may also stop the test session.
 
-### 54. Where can I find or download the WebDriverAgent IPA?
+### 55. Where can I find or download the WebDriverAgent IPA?
 
 Download the [unsigned WebDriverAgent 16.12.8 IPA](https://github.com/kevinW0W/iDevice-Modded/releases/download/v0.1.0/WebDriverAgent-16.12.8-unsigned.ipa) from the release, then install it on your iPhone with [Sideloadly](https://sideloadly.io) and your own Apple ID. It is intentionally unsigned: a generic signed IPA could be signed for someone else's Apple account or devices. The IPA is built from Appium's [official v16.12.8 runner package](https://github.com/appium/WebDriverAgent/releases/download/v16.12.8/WebDriverAgentRunner-Runner.zip). To generate it yourself instead, run `powershell -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\iDesktop\app\extras\install-wda.ps1"`; the resulting file is `%APPDATA%\iDesktop\WebDriverAgent.ipa`, and the script opens its folder.
 
-### 55. How do I install WebDriverAgent?
+### 56. How do I install WebDriverAgent?
 
 Follow the [optional WebDriverAgent instructions](README.md#optional-extra-webdriveragent).
 Building and signing require Apple's developer tools and a valid provisioning setup; iDesktop does
 not bypass Apple's signing requirements. A free Apple ID may require more frequent re-signing.
 
-### 56. WebDriverAgent stopped working after several days.
+### 57. WebDriverAgent stopped working after several days.
 
 A free provisioning profile commonly expires after a short period. Rebuild and sideload using the
 instructions and signing tool you trust. Check the exact runner error in `helper.log`; do not share
 certificates, passwords, or provisioning-profile secrets in an issue.
 
-### 57. Lite mode works but is blurry or slow.
+### 58. Lite mode works but is blurry or slow.
 
 Lite mode is a lower-resolution fallback by design. Confirm Automation is running and close other
 apps using the phone camera or microphone. When the call ends, the HD stream should return
 automatically. Lite mode is not a setting to increase HD quality.
 
-### 58. Why does iDesktop use Lite mode even though I have iOS 26?
+### 59. Why does iDesktop use Lite mode even though I have iOS 26?
 
 That is expected: iDesktop's HD mirror requires iOS 27 or newer. iOS 17–26 use the optional
 WebDriverAgent-based Lite mode, which has lower frame rate and resolution. See
 [What does “Lite mode” mean?](#3-what-does-lite-mode-mean) and the
 [WebDriverAgent setup](README.md#optional-extra-webdriveragent).
 
-### 59. The passcode keypad is missing during Automation setup.
+### 60. The passcode keypad is missing during Automation setup.
 
 iOS hides some system keypads from screen mirroring. Use the keypad overlay if it appears, or type
 the passcode from the PC keyboard and press Enter. Do not post a screenshot that reveals your
 passcode or notifications.
 
-### 60. A password field or its keyboard is hidden while mirroring.
+### 61. A password field or its keyboard is hidden while mirroring.
 
 iOS may conceal secure password-entry UI in the mirrored picture for privacy. iDesktop's custom
 keypad is only for the iPhone passcode; it does not provide an on-screen password keyboard.
@@ -410,7 +418,7 @@ may remain masked by design. Do not include passwords in logs, screenshots, or b
 
 ## Accounts and app restrictions
 
-### 61. Why did my account get banned when I opened an app?
+### 62. Why did my account get banned when I opened an app?
 
 Some apps may warn, restrict, or ban accounts if they consider mirroring, remote control,
 automated input, unusual sign-in activity, or other behavior a violation of their rules. A ban
@@ -419,14 +427,14 @@ an app's enforcement signals or guarantee that an account will not be restricted
 rules and notice, stop using mirroring or Automation with it if prohibited, and contact its official
 support or appeal channel.
 
-### 62. My Instagram account was banned. Does the same apply?
+### 63. My Instagram account was banned. Does the same apply?
 
 Yes. The same caveat applies to Instagram and other third-party apps. iDesktop is independent and
 cannot determine why Instagram restricted an account; it could relate to the service's rules or
 account activity, or be unrelated to iDesktop. Use Instagram's official account-status and appeal
 tools. Do not give your password or security codes to anyone offering account recovery.
 
-### 63. Why does Snapchat think iDesktop was recording?
+### 64. Why does Snapchat think iDesktop was recording?
 
 iDesktop mirrors the iPhone's live screen to the PC, and Snapchat may treat iOS screen
 mirroring or capture as a recording state. iDesktop does not have a continuous video-recording
@@ -435,7 +443,7 @@ tell exactly what Snapchat detected or guarantee how it will handle mirroring. S
 Snapchat's notice or rules prohibit it, and contact Snapchat through its official support channels.
 Do not try to bypass its recording detection.
 
-### 64. Why doesn't Snapchat detect Apple's iPhone Mirroring on macOS?
+### 65. Why doesn't Snapchat detect Apple's iPhone Mirroring on macOS?
 
 Different mirroring tools and operating-system versions can expose different screen-capture
 signals to apps. Apple's iPhone Mirroring and iDesktop use separate mirroring paths, so Snapchat
@@ -444,14 +452,14 @@ that Apple's feature will never trigger a notice. A missing warning does not mea
 permitted. Follow Snapchat's rules, respect other people's privacy, and ask Snapchat through its
 official support channels if you believe a notice or restriction was mistaken.
 
-### 65. I was banned for no reason. What should I do?
+### 66. I was banned for no reason. What should I do?
 
 Only the app or service can confirm why it took action. Review its notice and account activity
 through official channels, then submit an appeal through its official support process. Avoid
 third-party "unban" services and never share your password or verification codes. If the app
 prohibits mirroring or automation, do not use those features with it while the issue is unresolved.
 
-### 66. Is there a way to bypass an app ban?
+### 67. Is there a way to bypass an app ban?
 
 No. iDesktop cannot remove an app's account restriction, and this guide does not provide ways to
 evade a ban or its enforcement. Use the app's official appeal or support process and follow its
@@ -460,38 +468,38 @@ verification codes.
 
 ## Logs and reports
 
-### 67. Where are the logs?
+### 68. Where are the logs?
 
 Open `%APPDATA%\iDesktop\logs`. Common files include `launcher.log`, `native.log`, and
 `helper.log`; installer setup may also create Python or dependency logs. Logs may be overwritten
 when a new run starts, so copy the relevant file soon after reproducing the issue.
 
-### 68. Which log should I attach?
+### 69. Which log should I attach?
 
 For no-device and startup failures, attach `launcher.log`. For video, audio, or stream failures,
 attach `native.log`. For WebDriverAgent, window shape, or control-server issues, attach `helper.log`.
 For install failures, include the installer dependency/Python log and the setup's own log if present.
 
-### 69. How do I redact a log?
+### 70. How do I redact a log?
 
 Open it in a text editor and replace your Windows username, iPhone name, device identifiers, local
 IP addresses, and private paths with placeholders such as `[REDACTED]`. Keep timestamps, error
 messages, and surrounding context. Review screenshots for notifications and account details too.
 
-### 70. What makes a useful bug report?
+### 71. What makes a useful bug report?
 
 Use the [Report a problem form](../.github/ISSUE_TEMPLATE/bug_report.yml). Include exact versions,
 connection type, ordered reproduction steps, expected behavior, actual behavior, and relevant
 redacted logs. Search existing issues first and mention any troubleshooting steps already tried.
 
-### 71. How can I report that iDesktop works?
+### 72. How can I report that iDesktop works?
 
 Use the **It works on my setup** issue form. Include your iPhone/iOS, Windows/GPU, app version,
 connection type, and only the features you tested. These reports help build a compatibility record.
 
 ## Build and development
 
-### 72. How do I run iDesktop from source?
+### 73. How do I run iDesktop from source?
 
 1. Clone the repository and enter `Others`.
 2. Create a 64-bit Python 3.13 environment: `py -3.13 -m venv .venv`.
@@ -499,7 +507,7 @@ connection type, and only the features you tested. These reports help build a co
 4. Run `.venv\Scripts\python -m idesktop`.
 5. Connect an unlocked, trusted iPhone for device-dependent testing.
 
-### 73. How do I run the tests?
+### 74. How do I run the tests?
 
 From `Others`, run:
 
@@ -515,43 +523,43 @@ The smoke and end-to-end tests do not require a physical phone. The JavaScript c
 These checks passed on this checkout: compilation, lint, smoke tests, viewer JavaScript syntax, and
 the end-to-end tests. They do not verify behavior with every iPhone, Windows build, GPU, or network.
 
-### 74. How do I build the Windows installer?
+### 75. How do I build the Windows installer?
 
 On 64-bit Windows, install Python 3.13, Pillow, and Inno Setup 6. From `Others`, run
 `python tools\build_installer.py`. The script downloads the official Python installer, validates
 its SHA-256 checksum, builds an offline wheelhouse, and creates the setup executable in `dist`.
 
-### 75. Why is the build downloading files?
+### 76. Why is the build downloading files?
 
 The installer build needs the official Python runtime installer and dependency wheels. It verifies
 the Python installer checksum and packages the wheels for offline installation by end users. A
 successful build should leave the final setup executable in `Others\dist`.
 
-### 76. How do I debug the viewer layer?
+### 77. How do I debug the viewer layer?
 
 `idesktop/viewer_layer.py` is injected into the viewer and can be hot-reloaded by refreshing the
 page with F5. Run `python tools\check_viewer_js.py` after editing it. Browser-side errors are sent
 to the helper log; include the relevant redacted lines when reporting a regression.
 
-### 77. How do I enable Edge DevTools?
+### 78. How do I enable Edge DevTools?
 
 Set `IDESKTOP_DEVTOOLS=9333` before starting iDesktop, then use
 `python tools\cdp.py "<JavaScript expression>"`. Keep the debugging port private and disable it
 when finished; do not expose it on an untrusted network.
 
-### 78. Where should I report an issue with this modded fork?
+### 79. Where should I report an issue with this modded fork?
 
 Open an issue in the repository where you downloaded the build. Include the fork name and version,
 and state whether the issue also happens on upstream iDesktop. This helps maintainers distinguish
 fork-specific changes from upstream behavior.
 
-### 79. Where can I suggest a feature?
+### 80. Where can I suggest a feature?
 
 Search existing issues first, then open a feature request with the problem you are trying to solve,
 your proposed behavior, and any constraints. Explain whether it should apply to the normal viewer,
 floating view, or both.
 
-### 80. What should I do if these steps do not fix the problem?
+### 81. What should I do if these steps do not fix the problem?
 
 Stop before deleting pairing records, changing broad Windows permissions, or disabling security
 software. Gather the exact versions, reproduction steps, and redacted relevant logs, then submit a
