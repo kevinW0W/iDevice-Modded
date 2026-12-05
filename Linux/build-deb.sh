@@ -41,8 +41,8 @@ cp "$project_root/LICENSE" "$package_root/usr/share/doc/idesktop/copyright"
 cp "$repo_root/Linux/idesktop.desktop" "$package_root/usr/share/applications/idesktop.desktop"
 cp "$project_root/assets/idesktop.png" "$package_root/usr/share/icons/hicolor/256x256/apps/idesktop.png"
 
-python3 -m pip download --only-binary=:all: \
-    --dest "$package_root/opt/idesktop/wheelhouse" \
+python3 -m pip wheel \
+    --wheel-dir "$package_root/opt/idesktop/wheelhouse" \
     -r "$project_root/requirements.txt"
 
 cat > "$package_root/usr/bin/idesktop" <<'LAUNCHER'
