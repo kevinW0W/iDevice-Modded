@@ -29,9 +29,67 @@
 - **Desktop controls**: tap, swipe, scroll, type, and use shortcuts for Home, App Switcher, Control Center, Notifications, Spotlight, Siri, and more.
 - **Audio and clipboard**: play phone audio on the PC and sync text and images both ways.
 - **USB or Wi-Fi**: connect by cable first, then use a paired phone over the same network.
+- **LAN browser sharing**: optionally open the live viewer on another device over HTTPS, with interactive controls.
 - **Display tools**: the mirror auto-fits in the available viewer space and the control dock stays centered beneath it. **More** expands or collapses the side panels; also includes auto-rotate, pinch zoom, screenshots, Desktop Mode, and a full-screen Big Screen view.
 
-Everything runs locally. Nothing is sent anywhere but between your PC and your phone.
+Everything runs locally; LAN sharing is off until you enable it and does not use a cloud service.
+
+### Share the viewer on your local network
+
+With a live mirror open, select **Share IP** in the classic HD toolbar, or **More > Share IP** in
+Floating Phone mode. By default iDesktop starts an HTTPS listener and copies a temporary,
+token-protected link. Windows uses TCP port **67** (also written **0067**); Linux keeps TCP port **6700**. A popup
+shows the IP:port and the full link; the classic window also shows
+the active IP:port in its top bar. Open the full link on another device on your local network. The
+browser will warn that the certificate is self-signed; accept it only if you trust this PC and the
+network. The link allows interactive viewing and control, so share it only with people you trust.
+The **Allow Public (unsafe)** checkbox is off by default. Turn it on before starting sharing to
+remove the access token: anyone who can reach the PC's IP address and port—including through a
+router port-forward—can view and control the phone until you stop sharing. Use this only on a
+trusted network. The sharing popup also has this checkbox and an **Apply** button;
+applying a changed mode issues a fresh link and disconnects existing viewers.
+The popup's **Allow H.264 (Airplay)** option starts the bundled UxPlay AirPlay receiver named
+`iDevice <Device name>`. The advertised name is normalized to ASCII for Windows UxPlay compatibility;
+if the device name has no ASCII characters, the receiver is named `iDevice iPhone`. When an AirPlay
+mirror is connected, browsers that fail the HEVC support check use its H.264 video, relayed as MJPEG.
+When the viewer's **Sound** control is enabled, audio switches to the AirPlay feed while connected
+and returns to the native stream audio after disconnect. HEVC-capable browsers keep using the normal
+video stream.
+The **WDA Video support** checkbox enables the shared viewer's lower-rate WebDriverAgent fallback
+when AirPlay has no picture or iOS pauses HD. Automation must already be running on the phone;
+enabling this option does not start it. The fallback uses the Smooth MJPEG preset and reconnects
+after a stalled feed.
+The Windows installer includes UxPlay and its GStreamer runtime, so no separate UxPlay installation
+is needed. Building the installer also stages the generated runtime in `Others\uxplay`, so a
+source-checkout launch uses it too; this generated folder is rebuilt from the pinned source and is
+ignored by Git. Set `IDESKTOP_UXPLAY` only if you want to override the bundled receiver, then restart
+iDesktop and choose `iDevice <Device name>` from the iPhone's **Screen Mirroring** menu. The installer
+adds a UxPlay-specific inbound firewall rule for the **Private** and **Public** profiles, restricted
+to the local subnet, and removes it on uninstall. Devices on the same subnet can reach the receiver
+even when Windows classifies that network as Public, so use AirPlay only on networks you trust. A
+source-checkout launch needs the same rule for `Others\uxplay\bin\uxplay.exe`. The installed UxPlay
+source archive, license, and runtime notices are kept under the app's `uxplay\licenses` directory.
+
+In Floating Phone mode the sharing popup opens in a separate window, like Game Key Mapping; in
+Classic mode it stays as a dialog in the viewer.
+The shared page keeps the Classic HD layout. Select **Floating Phone** to open the mirror with its
+phone tools in Document PiP, or in a separate floating window on browsers without Document PiP.
+iDesktop lets you resize the floating window; the phone and tools adapt to its new size. If popups
+are blocked, the browser may fall back to video-only PiP; use the browser tab for phone tools in
+that mode. On mobile browsers, Floating Phone uses
+video-only PiP when available; the PiP video is for viewing, and touch controls remain in the tab.
+Select **Stop sharing** in the host viewer to revoke the link and close the listener. If prompted,
+allow iDesktop through the firewall on a trusted **Private** network only. The selected port must
+be available; iDesktop reports an error instead of switching to another port if Windows reserves it.
+
+HEVC is decoded by the browser/device opening the link. Windows may need Microsoft's HEVC Video
+Extensions; other devices need a browser with HEVC WebCodecs support.
+Safari/WebKit desktop browsers without Document PiP can use the separate-window fallback. Mobile
+Safari uses video PiP where its WebKit APIs and canvas video capture are available. iOS 12/iPadOS 12
+cannot decode this viewer's HEVC WebCodecs stream. Shared links open a low-bandwidth MJPEG
+compatibility viewer on iOS 12/iPadOS 12 instead; it supports taps and drags but requires
+WebDriverAgent and the Share IP **WDA Video support** option, and does not include the full viewer's
+audio or advanced controls.
 
 ## Requirements
 
@@ -73,9 +131,14 @@ usable desktop area, accounting for the taskbar and display scaling. The floatin
 minimized until you restore it. The root batch remains available for launching from a checkout or
 the installed app directory.
 
-To build the Windows installer locally, install Inno Setup 6 and 64-bit Python 3.13 on Windows,
-then run `python tools\build_installer.py` from `Others`. The build verifies Python's official
-installer checksum and puts the runtime and dependency wheels inside the generated
+To build the Windows installer locally, install Inno Setup 6, 64-bit Python 3.13, and MSYS2 on
+Windows. In an MSYS2 UCRT64 environment, install `mingw-w64-ucrt-x86_64-cmake`,
+`mingw-w64-ucrt-x86_64-gcc`, `mingw-w64-ucrt-x86_64-ninja`,
+`mingw-w64-ucrt-x86_64-libplist`, `mingw-w64-ucrt-x86_64-gstreamer`,
+`mingw-w64-ucrt-x86_64-gst-plugins-base`, and `mingw-w64-ucrt-x86_64-gst-plugins-good`.
+Then run `python tools\build_installer.py` from `Others`. The build verifies Python's official
+installer checksum, builds a pinned UxPlay source revision, and puts UxPlay, its GStreamer runtime,
+the source archive and license materials, Python, and dependency wheels inside the generated
 `dist\iDevice-Modded-Setup-<version>-x64.exe`.
 
 The GitHub Actions **Create Installer** workflow builds the Windows installer and Ubuntu 24.04
@@ -108,7 +171,7 @@ The phone then appears on your desktop. From now on, opening iDesktop goes strai
 | Home | Middle-click the screen, or Ctrl+H |
 | Move the phone | Drag its rim |
 | Controls | The round **⋯** button next to the phone, Ctrl+M, or right-click the rim |
-| Mirror cutout | Cycle between the iPhone 12 notch, Pro Dynamic Island, and hidden; the overlay appears on the mirror and is shared by normal and floating views |
+| Mirror cutout | Cycle between the iPhone 12 notch, Pro Dynamic Island, and hidden; the overlay appears on the mirror and in normal, floating, and browser PiP views |
 | Bigger / smaller | Ctrl+↑ / Ctrl+↓ |
 | Side buttons | Click (or hold) the buttons on the rim: action, volume, power |
 | Desktop Mode | Controls > Desktop Mode: extra-small, iPad-like text (click again to restore your text size) |

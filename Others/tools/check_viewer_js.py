@@ -36,6 +36,14 @@ cutout_checks = {
         "['notch', () => notchLabel(), toggleProNotch]" in viewer_layer.BODY_INJECT
         and "notchButton.addEventListener('click', toggleProNotch)" in viewer_layer.BODY_INJECT
     ),
+    "PiP cutout state follows the toggle": (
+        re.search(
+            r"pipDoc\.body\.replaceChildren\(stage, extPhone, homeBar, extCtl\);\s*updateNotchState\(\);",
+            viewer_layer.BODY_INJECT,
+        )
+        is not None
+        and "if (pipBody) pipBody.classList.toggle('ext-notch-visible', proNotch);" in viewer_layer.BODY_INJECT
+    ),
     "rotated cutout placement": "const rotation = ((visualRotation % 360) + 360) % 360" in viewer_layer.BODY_INJECT,
     "rotated side buttons": "if (visualRotation === 90)" in viewer_layer.BODY_INJECT,
     "power button remains visible in landscape": "if (sideways || !(pos >= 0))" not in viewer_layer.BODY_INJECT,
@@ -110,7 +118,7 @@ keymap_checks = {
     ),
     "HD and Lite preview sources are supported": (
         "window.__extKeymapPreviewSource?.() || canvas" in viewer_layer.BODY_INJECT
-        and "window.__extKeymapPreviewSource = () => basicOn && basic.naturalWidth ? basic : canvas" in viewer_layer.BODY_INJECT
+        and "window.__extKeymapPreviewSource = () => basicOn && basicFrameAvailable ? basic : canvas" in viewer_layer.BODY_INJECT
     ),
     "key mapping opens in a separate popup window": (
         "['keys', () => keymapMode ? 'Close Key Mapping' : 'Game Key Mapping'" in viewer_layer.BODY_INJECT
@@ -139,8 +147,253 @@ keymap_checks = {
     ),
 }
 missing.extend(name for name, present in keymap_checks.items() if not present)
+fullscreen_checks = {
+    "Big Screen supports browser fullscreen APIs and reports failures": (
+        "root.requestFullscreen || root.webkitRequestFullscreen" in viewer_layer.BODY_INJECT
+        and "document.webkitExitFullscreen" in viewer_layer.BODY_INJECT
+        and "fullscreenFailure('request', error)" in viewer_layer.BODY_INJECT
+    ),
+    "Escape exits CSS-only Big Screen": (
+        "if (e.key !== 'Escape') return;" in viewer_layer.BODY_INJECT
+        and "activeFullscreenElement()) return;" in viewer_layer.BODY_INJECT
+    ),
+    "Big Screen controls can be revealed without hover": (
+        "window.addEventListener('pointermove', trackBigToolbarPointer)" in viewer_layer.BODY_INJECT
+        and "window.addEventListener('touchstart', revealBigToolbar" in viewer_layer.BODY_INJECT
+    ),
+    "Big Screen follows the browser's dynamic viewport": (
+        "height:100vh; height:100dvh; min-height:100dvh" in viewer_layer.HEAD_INJECT
+        and "window.visualViewport?.addEventListener('resize', refitCanvas)" in viewer_layer.BODY_INJECT
+    ),
+    "Big Screen fits independently of the saved view zoom": (
+        "availH / (natH + frameExtra)) * (big ? 1 : z)" in viewer_layer.BODY_INJECT
+    ),
+    "shared viewers use browser fullscreen instead of floating-window mode": (
+        "const compactPref = () => !sharedViewer && stored('ext-compact') !== '0'" in viewer_layer.BODY_INJECT
+        and "function setBig(on)" in viewer_layer.BODY_INJECT
+        and "if (compactPref()) {" in viewer_layer.BODY_INJECT
+    ),
+}
+missing.extend(name for name, present in fullscreen_checks.items() if not present)
+share_checks = {
+    "classic HD toolbar exposes the share toggle": (
+        "shareButton.className = 'btn'" in viewer_layer.BODY_INJECT
+        and "shareButton.addEventListener('click', toggleLanShare)" in viewer_layer.BODY_INJECT
+        and "if (!sharedViewer) row.appendChild(shareButton)" in viewer_layer.BODY_INJECT
+        and "sharePublicLabel.append(" not in viewer_layer.BODY_INJECT
+        and "row.appendChild(shareDialogPublicLabel)" not in viewer_layer.BODY_INJECT
+        and "shareButton.textContent = sharing ? 'Stop sharing' : 'Share IP'" in viewer_layer.BODY_INJECT
+    ),
+    "sharing popup shows the address and full access link": (
+        "Sharing is running" in viewer_layer.BODY_INJECT
+        and "shareDialog.showModal()" in viewer_layer.BODY_INJECT
+        and "shareDialogAddress.textContent = address" in viewer_layer.BODY_INJECT
+        and "shareLinkInput.value = url" in viewer_layer.BODY_INJECT
+        and "Allow Public (unsafe)" in viewer_layer.BODY_INJECT
+        and "id=\"ext-share-dialog-public\" type=\"checkbox\"" in viewer_layer.BODY_INJECT
+        and "WDA Video support" in viewer_layer.BODY_INJECT
+        and "id=\"ext-share-dialog-wda\" type=\"checkbox\"" in viewer_layer.BODY_INJECT
+        and "Allow H.264 (Airplay)" in viewer_layer.BODY_INJECT
+        and "id=\"ext-share-dialog-airplay\" type=\"checkbox\"" in viewer_layer.BODY_INJECT
+        and "shareApplyButton.textContent = changed ? 'Apply' : 'Applied'" in viewer_layer.BODY_INJECT
+        and "#ext-share-apply { min-height:28px; padding:4px 8px; font-size:12px; }" in viewer_layer.HEAD_INJECT
+        and "async function applyShareAccessMode()" in viewer_layer.BODY_INJECT
+        and "allow_wda_video: shareDialogWdaInput.checked" in viewer_layer.BODY_INJECT
+        and "allow_h264: shareDialogAirplayInput.checked" in viewer_layer.BODY_INJECT
+        and "Could not enable AirPlay: install UxPlay with its GStreamer runtime" in viewer_layer.BODY_INJECT
+        and "set IDESKTOP_UXPLAY to its full path" in viewer_layer.BODY_INJECT
+    ),
+    "sharing popup window is limited to Floating mode": (
+        "function openSharePopup()" in viewer_layer.BODY_INJECT
+        and "window.open('about:blank', 'idesktop-share-info'" in viewer_layer.BODY_INJECT
+        and "popupDocument.body.appendChild(shareDialog)" in viewer_layer.BODY_INJECT
+        and "function restoreSharePopup(closePopup)" in viewer_layer.BODY_INJECT
+        and "if (!sharing && compactPref())" in viewer_layer.BODY_INJECT
+        and "else if (!sharedViewer && !shareDialog.open)" in viewer_layer.BODY_INJECT
+        and viewer_layer.BODY_INJECT.index("const popupResult = openSharePopup();")
+        < viewer_layer.BODY_INJECT.index("const response = await fetch(shareEndpoint()")
+    ),
+    "sharing address appears in the classic top bar only": (
+        "if (!sharedViewer) document.getElementById('topbar')?.appendChild(shareAddress)" in viewer_layer.BODY_INJECT
+        and "shareAddress.textContent = host ? 'Sharing: ' + host : ''" in viewer_layer.BODY_INJECT
+    ),
+    "LAN sharing is opt-in and can be stopped": (
+        "['share', () => sharing ? 'Stop sharing' : 'Share IP', toggleLanShare]" in viewer_layer.BODY_INJECT
+        and "allow_wda_video: shareDialogWdaInput.checked" in viewer_layer.BODY_INJECT
+        and "allow_h264: shareDialogAirplayInput.checked" in viewer_layer.BODY_INJECT
+        and "if (sharing) {" in viewer_layer.BODY_INJECT
+        and "shareDialogPublicInput.checked = sharingPublic" in viewer_layer.BODY_INJECT
+        and "Public access link (no token)" in viewer_layer.BODY_INJECT
+        and "Anyone who can reach this IP and port can control this device while sharing is on." in viewer_layer.BODY_INJECT
+        and "shareApplyButton.disabled = !sharing || !changed" in viewer_layer.BODY_INJECT
+    ),
+    "AirPlay H.264 frames are shown in the shared browser": (
+        "sharedViewer ? '/__idesktop/airplay' : 'http://127.0.0.1:__AIRPLAY_PORT__'" in viewer_layer.BODY_INJECT
+        and "fetch(AIRPLAY + '/status', {cache: 'no-store'})" in viewer_layer.BODY_INJECT
+        and "basic.src = AIRPLAY + '/mjpeg?t=' + basicSrcAt" in viewer_layer.BODY_INJECT
+        and "basic.src = MJPEG + '?t=' + basicSrcAt" in viewer_layer.BODY_INJECT
+        and "Waiting for AirPlay. Select this PC from Screen Mirroring on your iPhone." in viewer_layer.BODY_INJECT
+        and "needsWdaForAirplayFallback && auto.running && sharedWdaVideoAllowed" in viewer_layer.BODY_INJECT
+        and "auto.share_wda_video" in viewer_layer.BODY_INJECT
+        and "typeof st.wda_mjpeg_age === 'number' && st.wda_mjpeg_age > 8" in viewer_layer.BODY_INJECT
+        and "basic.addEventListener('error'" in viewer_layer.BODY_INJECT
+        and "AirPlay has no picture - using the lower-rate Automation feed" in viewer_layer.BODY_INJECT
+        and "Or turn on Automation in the controls for a lower-rate fallback." in viewer_layer.BODY_INJECT
+        and "document.getElementById('ext-hevc-warning')?.remove()" in viewer_layer.BODY_INJECT
+    ),
+    "AirPlay audio source follows receiver connection": (
+        "window.__idesktop_set_audio_source?.(" in viewer_layer.BODY_INJECT
+        and "connected ? AIRPLAY + '/audio.bin' : '/audio.bin'" in viewer_layer.BODY_INJECT
+        and "connected ? 44100 : 48000" in viewer_layer.BODY_INJECT
+    ),
+    "shared viewer uses same-origin proxy paths": (
+        "meta[name=\"idesktop-shared-viewer\"]" in viewer_layer.BODY_INJECT
+        and "sharedViewer ? '/__idesktop/ext' : 'http://127.0.0.1:__EXT_PORT__'" in viewer_layer.BODY_INJECT
+        and "sharedViewer ? '/__idesktop/ctl' : 'http://127.0.0.1:__CTL_PORT__'" in viewer_layer.BODY_INJECT
+        and "sharedViewer ? '/__idesktop/mjpeg/' : 'http://127.0.0.1:__MJPEG_PORT__/'" in viewer_layer.BODY_INJECT
+    ),
+    "shared Classic HD keeps its layout until Floating Phone opens": (
+        "document.body.classList.add('ext-shared')" in viewer_layer.BODY_INJECT
+        and "body.ext-shared #stage-wrap" not in viewer_layer.HEAD_INJECT
+        and "body.ext-shared #bottom-row" not in viewer_layer.HEAD_INJECT
+        and "pipDoc.body.className = 'ext-compact ext-shared-floating'" in viewer_layer.BODY_INJECT
+        and "'#ext-pip-stage{position:fixed;z-index:0;inset:0" in viewer_layer.BODY_INJECT
+        and "const compactPref = () => !sharedViewer" in viewer_layer.BODY_INJECT
+    ),
+    "Floating Phone PiP reuses the local shell and restores moved nodes": (
+        "window.documentPictureInPicture?.requestWindow" in viewer_layer.BODY_INJECT
+        and "pipApi.requestWindow({" in viewer_layer.BODY_INJECT
+        and "canvas.captureStream(30)" in viewer_layer.BODY_INJECT
+        and "video.requestPictureInPicture()" in viewer_layer.BODY_INJECT
+        and "moveIntoPip(canvas, extBezel)" in viewer_layer.BODY_INJECT
+        and "moveIntoPip(frameNotch, extBezel)" in viewer_layer.BODY_INJECT
+        and "moveIntoPip(basic, extBezel)" in viewer_layer.BODY_INJECT
+        and "moveIntoPip(disc, extBezel)" in viewer_layer.BODY_INJECT
+        and "moveIntoPip(paused, extBezel)" in viewer_layer.BODY_INJECT
+        and "pipBody.classList.toggle('ext-basic-on', on)" in viewer_layer.BODY_INJECT
+        and "for (const button of hardwareButtons) moveIntoPip(button, extPhone)" in viewer_layer.BODY_INJECT
+        and "pipDoc.body.replaceChildren(stage, extPhone, homeBar, extCtl)" in viewer_layer.BODY_INJECT
+        and "place(extPhone, X, OY, frame.pw, frame.ph, frame.R)" in viewer_layer.BODY_INJECT
+        and "place(extBezel, frame.RIM, frame.RIM" in viewer_layer.BODY_INJECT
+        and "originalHardwareStyles = new Map" in viewer_layer.BODY_INJECT
+        and "originalHomeBarStyle = homeBar.getAttribute('style')" in viewer_layer.BODY_INJECT
+        and "homeBar.setAttribute('style', originalHomeBarStyle)" in viewer_layer.BODY_INJECT
+        and "restorePipNodes();" in viewer_layer.BODY_INJECT
+        and "phonePlaceholder.replaceWith(extPhone)" in viewer_layer.BODY_INJECT
+        and "homeBarPlaceholder.replaceWith(homeBar)" in viewer_layer.BODY_INJECT
+        and "iDesktopFloatingViewer" in viewer_layer.BODY_INJECT
+        and "resizable=yes" in viewer_layer.BODY_INJECT
+        and "const pipPadding = 12;" in viewer_layer.BODY_INJECT
+        and "const pipWidth = Math.round(phoneWidth + pipPadding * 2);" in viewer_layer.BODY_INJECT
+        and "const pipHeight = Math.round(phoneLength + HOMEBAR_H + HOMEBAR_GAP + pipPadding * 2);" in viewer_layer.BODY_INJECT
+        and "const phoneAspect = natW > 0 && natH > 0 ? natW / natH : DEFAULT_SCREEN_WIDTH / DEFAULT_SCREEN_HEIGHT;" in viewer_layer.BODY_INJECT
+        and "sharedPipButton = b; b.textContent = 'Floating Phone'" in viewer_layer.BODY_INJECT
+        and "['layout', 'Classic window'" in viewer_layer.BODY_INJECT
+        and "if (sharedViewer && sharedPipWindow) { sharedPipWindow.close(); return; }" in viewer_layer.BODY_INJECT
+        and "!['share', 'min', 'close'].includes(icon)" in viewer_layer.BODY_INJECT
+    ),
+    "PiP resize scales the phone and tools to the user's new window size": (
+        "pipWindow.resizeTo?.(initialWidth, initialHeight)" not in viewer_layer.BODY_INJECT
+        and "sharedPipLayout?.();" in viewer_layer.BODY_INJECT
+        and "frameFor(length)" in viewer_layer.BODY_INJECT
+        and "const controlsGutter = menuOpen && vw >= 420 ? controlWidth + GAP + PAD : 0" in viewer_layer.BODY_INJECT
+        and "const phoneAvailW = Math.max(40, vw - PAD * 2 - controlsGutter)" in viewer_layer.BODY_INJECT
+        and "const phoneAvailH = Math.max(40, vh - PAD * 2 - homeSpace)" in viewer_layer.BODY_INJECT
+        and "while ((frame.pw > phoneAvailW || frame.ph > phoneAvailH) && length > 40)" in viewer_layer.BODY_INJECT
+    ),
+    "SPS visible crop fills the 1296x2816 screen in every layout": (
+        "const DEFAULT_SCREEN_WIDTH = 1296, DEFAULT_SCREEN_HEIGHT = 2816;" in viewer_layer.BODY_INJECT
+        and "natW = spsW || DEFAULT_SCREEN_WIDTH;" in viewer_layer.BODY_INJECT
+        and "natH = spsH || DEFAULT_SCREEN_HEIGHT;" in viewer_layer.BODY_INJECT
+        and "let spsW = 0, spsH = 0, spsX = 0, spsY = 0;" in viewer_layer.BODY_INJECT
+        and "x = sw * l; y = sh * t;" in viewer_layer.BODY_INJECT
+        and "return (w > 0 && h > 0) ? {width: w, height: h, x, y} : null;" in viewer_layer.BODY_INJECT
+        and "x = spsX; y = spsY; w = spsW; h = spsH;" in viewer_layer.BODY_INJECT
+        and "visibleRect: {x, y, width: w, height: h}" in viewer_layer.BODY_INJECT
+        and "const B = Math.max(7, Math.round(length * 0.009));" in viewer_layer.BODY_INJECT
+        and "place(canvas, frame.B, frame.B, frame.sw, frame.sh," in viewer_layer.BODY_INJECT
+        and "const RIM = Math.max(3, Math.round(L * 0.0035)), B = Math.max(7, Math.round(L * 0.009)), E = RIM + B;"
+        in viewer_layer.BODY_INJECT
+    ),
+    "Floating Phone tools use a compact bottom-right button and scrollable menu": (
+        "const FAB = 40, PH = 32, PW = 196, PAD = pipPadding, GAP = 14;" in viewer_layer.BODY_INJECT
+        and "pipMenu.id = 'ext-pip-tools-menu'" in viewer_layer.BODY_INJECT
+        and "pipMenu.style.overflowY = 'auto'" in viewer_layer.BODY_INJECT
+        and "pipMenu.style.height = Math.max(0, vh - PAD * 2 - FAB - GAP) + 'px'" in viewer_layer.BODY_INJECT
+        and "place(fab, vw - PAD - FAB, vh - PAD - FAB, FAB, FAB, 10)" in viewer_layer.BODY_INJECT
+        and "originalPipControlStyles = new Map" in viewer_layer.BODY_INJECT
+        and "pipMenu?.remove()" in viewer_layer.BODY_INJECT
+    ),
+    "mobile browsers prefer video-only PiP, including WebKit's prefixed API": (
+        "const isMobileBrowser = () => /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)" in viewer_layer.BODY_INJECT
+        and "navigator.maxTouchPoints > 1" in viewer_layer.BODY_INJECT
+        and "video.webkitSetPresentationMode('picture-in-picture')" in viewer_layer.BODY_INJECT
+        and "if (isMobileBrowser()) {" in viewer_layer.BODY_INJECT
+        and "Video Picture-in-Picture is unavailable in this mobile browser." in viewer_layer.BODY_INJECT
+        and "const canPip = isMobileBrowser()" in viewer_layer.BODY_INJECT
+    ),
+    "shared viewer hides host window controls": (
+        "['share', 'min', 'close'].includes(icon)" in viewer_layer.BODY_INJECT
+        and "if (sharedViewer) return;" in viewer_layer.BODY_INJECT
+    ),
+    "HEVC warning describes the receiving browser or device": (
+        "This device or browser cannot decode HEVC video." in viewer_layer.BODY_INJECT
+        and "const isWindows = /Windows/i.test(navigator.userAgent);" in viewer_layer.BODY_INJECT
+        and "if (storeButton)" in viewer_layer.BODY_INJECT
+    ),
+    "startup recovery does not reload browsers without HEVC support": (
+        "let receiverSupportsHevc = false, hevcSupportChecked = false;" in viewer_layer.BODY_INJECT
+        and "receiverSupportsHevc = ok;" in viewer_layer.BODY_INJECT
+        and "if (everDrew || disconnected || !receiverSupportsHevc || Date.now() - loadedAt < 15000) return;"
+        in viewer_layer.BODY_INJECT
+    ),
+}
+missing.extend(name for name, present in share_checks.items() if not present)
 if missing:
     print("viewer cutout wiring missing: " + ", ".join(missing))
+    sys.exit(1)
+
+notch_state_function = extract_js_function("updateNotchState")
+if not notch_state_function:
+    print("viewer notch state synchronizer is missing")
+    sys.exit(1)
+notch_state_test = """
+const assert = require('node:assert/strict');
+const makeBody = () => {
+  const classes = new Set();
+  return {classList: {
+    toggle(name, enabled) { enabled ? classes.add(name) : classes.delete(name); },
+    contains(name) { return classes.has(name); },
+  }};
+};
+const document = {body: makeBody()};
+const pipBody = makeBody();
+const sharedPipWindow = {closed: false, document: {body: pipBody}};
+let proNotch = true;
+let notchButton = null;
+const notchLabel = () => 'Pro Notch: ' + (proNotch ? 'on' : 'off');
+const notchTip = () => 'Show or hide the Pro Dynamic Island over the mirrored screen';
+"""
+result = subprocess.run(
+    [
+        "node",
+        "-e",
+        notch_state_test
+        + "\n"
+        + notch_state_function
+        + "\nupdateNotchState();"
+        + "\nassert.equal(document.body.classList.contains('ext-notch-visible'), true);"
+        + "\nassert.equal(pipBody.classList.contains('ext-notch-visible'), true);"
+        + "\nproNotch = false; updateNotchState();"
+        + "\nassert.equal(document.body.classList.contains('ext-notch-visible'), false);"
+        + "\nassert.equal(pipBody.classList.contains('ext-notch-visible'), false);"
+        + "\nsharedPipWindow.closed = true; proNotch = true; updateNotchState();",
+    ],
+    capture_output=True,
+    text=True,
+)
+if result.returncode:
+    print(result.stderr)
     sys.exit(1)
 
 wheel_helper = re.search(

@@ -226,15 +226,37 @@ firewall entirely as a first troubleshooting step.
 
 ### 32. The picture is frozen, but taps still work.
 
-Click **Refresh** in the viewer or press F5. If the stream does not resume, disconnect and reconnect
-the iPhone. A still phone screen may produce few video frames; test by changing the screen on the
-phone. If it remains frozen, collect `native.log`.
+The WDA MJPEG fallback now closes and reconnects after its feed stops sending data. In Share IP,
+enable **WDA Video support** to allow that lower-rate fallback for shared viewers; Automation must
+already be running on the phone. For a native HD freeze, click **Refresh** or press F5. A still phone
+screen may produce few video frames; test by changing the screen on the phone. If it remains frozen,
+collect `native.log`.
 
 ### 33. Video does not decode or says HEVC is unsupported.
 
-Install [HEVC Video Extensions](https://apps.microsoft.com/detail/9NMZLZ57R3T7), restart iDesktop,
-and try again. Confirm the PC GPU supports HEVC decoding and its Windows graphics driver is current.
-The installer cannot guarantee that every PC includes a compatible decoder.
+The warning checks the browser/device receiving the viewer. On Windows, install
+[HEVC Video Extensions](https://apps.microsoft.com/detail/9NMZLZ57R3T7), then reload the viewer and
+confirm the GPU and graphics driver support HEVC. On other devices, try an up-to-date browser with
+HEVC WebCodecs support. Alternatively, enable **Allow H.264 (Airplay)** in the Share IP popup, then
+select the advertised `iDevice <Device name>` receiver from the iPhone's **Screen Mirroring** menu.
+The advertised name is normalized to ASCII for Windows UxPlay compatibility; if the device name has
+no ASCII characters, it falls back to `iDevice iPhone`.
+The Windows installer bundles UxPlay and its GStreamer runtime; no separate install is needed.
+Browsers that cannot decode HEVC switch to the AirPlay video feed after the iPhone connects, while
+HEVC-capable browsers keep using the normal video stream. If AirPlay has no picture, an already
+running Automation session supplies the lower-rate MJPEG fallback in the local viewer. For shared
+viewers, enable **WDA Video support** in the host's Share IP popup; it is off by default and does not
+start Automation. Floating Phone carries the waiting status and fallback image with it. With
+**Sound** enabled, browser audio switches to AirPlay audio while connected, then returns to native
+stream audio on disconnect.
+`IDESKTOP_UXPLAY` can override the bundled
+receiver for development; restart iDesktop after changing it. The installer adds a UxPlay-specific
+inbound firewall rule for Private and Public profiles, restricted to the local subnet, and removes
+it on uninstall. Other devices on that subnet can reach the receiver, so use AirPlay only on networks
+you trust. A source-checkout launch needs the same firewall rule for
+`Others\uxplay\bin\uxplay.exe`.
+
+iDesktop cannot install a decoder for every device.
 
 ### 34. Mirroring pauses during a phone or FaceTime call.
 
@@ -245,13 +267,16 @@ end; HD should recover when iOS allows the stream again.
 ### 35. The mirror looks too small or too large.
 
 Use **Bigger / Smaller** or Ctrl+Up / Ctrl+Down. In the normal window, adjust the browser zoom if
-needed. Use **Big Screen** for a monitor-filling view; press Esc to leave it.
+needed. Use **Big Screen** for a monitor-filling view; press Esc to leave it. The viewer requests
+browser fullscreen where supported; if the browser blocks it, Big Screen still fills the page and
+you can use F11 for browser chrome. In touch browsers, tap near the bottom edge to reveal the
+controls.
 
 ### 36. The frame notch does not match my iPhone.
 
 The Pro Notch control is a simple **on/off** toggle. When on, the Dynamic Island overlay appears
 over the live mirror; when off, it is hidden. The selection is saved, follows screen rotation, and
-works in both normal and floating views. It does not change the actual iPhone display.
+works in normal, floating, and browser PiP views. It does not change the actual iPhone display.
 
 ### 37. The frame looks misaligned or the phone is clipped.
 
@@ -587,3 +612,38 @@ environment, iOS version, and whether you connected by USB or Wi-Fi if it does n
 current Debian package targets Ubuntu 24.04 x86_64; support for other Linux setups is not
 guaranteed. For a known supported setup, use Windows 10/11 or a Windows VM with iPhone USB
 pass-through.
+
+### 84. Can I view the iPhone from another device?
+
+With the mirror open, select **Share IP** in the classic HD toolbar, or **More > Share IP** in
+Floating Phone mode. iDesktop starts an HTTPS listener and copies a temporary token-protected link
+that grants interactive viewing and control. Windows uses TCP port **67** (also written **0067**); Linux keeps
+TCP port **6700**. A popup shows the IP:port and the full link; the
+classic window also shows the active IP:port in its top bar. Open the full link on a trusted local
+network; the browser's self-signed-certificate warning is expected. Accept it only when you trust
+the host PC and network. Stop sharing in the host viewer to revoke the link and stop the listener.
+The **Allow Public (unsafe)** checkbox is off by default. If enabled before sharing starts, it
+removes the token requirement, allowing anyone who can reach the PC's IP address and port—including
+through a router port-forward—to view and control the phone. Only use it on a trusted network;
+the sharing popup also lets you change this mode while sharing. Choose **Apply** to
+issue a fresh link; current viewers are disconnected when the mode changes.
+The **WDA Video support** checkbox allows shared viewers to use a lower-rate MJPEG fallback when
+AirPlay has no picture or iOS pauses HD. It is off by default and only works while Automation is
+already running on the phone; enabling it does not start Automation.
+In Floating Phone mode this appears in a separate popup window; in Classic mode it remains a dialog
+inside the viewer.
+If Windows asks, allow access on a trusted **Private** network only. The selected port must be available;
+iDesktop reports an error instead of switching ports if Windows reserves it.
+The shared page keeps the Classic HD layout. Select **Floating Phone** to open the mirror and its
+phone tools in Document PiP, or in a separate floating window if Document PiP is unavailable.
+iDesktop lets you resize the floating window; the phone and tools adapt to its new size. If the
+browser blocks popups, it may fall back to video-only PiP;
+use the browser tab for phone tools in that mode.
+On mobile browsers, Floating Phone prefers video-only PiP when supported. It displays the screen,
+but touch controls remain in the browser tab. Safari/WebKit can use a separate-window fallback on
+desktop browsers without Document PiP. iOS 12/iPadOS 12 cannot decode the current HEVC WebCodecs
+stream. Shared links use a lower-frame-rate MJPEG compatibility view instead, with basic tap/drag
+control; it requires WebDriverAgent and the host's **WDA Video support** option, and does not include
+audio or the full viewer tools.
+Video support is checked on the receiving device/browser; see
+[Video does not decode or says HEVC is unsupported](#33-video-does-not-decode-or-says-hevc-is-unsupported).

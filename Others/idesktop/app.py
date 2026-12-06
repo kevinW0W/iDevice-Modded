@@ -340,7 +340,7 @@ def run_native(udid: str, transport: list[str], wda_bundle: str | None, wifi_hos
     reconnects by itself."""
     procs: list[subprocess.Popen] = []
     port, ext_port, wda_port = device.free_port(8080), device.free_port(8091), device.free_port(8100)
-    ctl_port = device.free_port(ext_port + 10) if sys.platform == "linux" else 0
+    ctl_port = device.free_port(ext_port + 10)
     cwd = str(Path(__file__).resolve().parents[1])
     LOGS.mkdir(parents=True, exist_ok=True)
 
@@ -441,10 +441,10 @@ def run_native(udid: str, transport: list[str], wda_bundle: str | None, wifi_hos
             try:
                 import urllib.request
                 urllib.request.urlopen(urllib.request.Request(
-                    f"http://127.0.0.1:{ext_port + 10}/shutdown", data=b"{}", method="POST"), timeout=2).close()
+                    f"http://127.0.0.1:{ctl_port}/shutdown", data=b"{}", method="POST"), timeout=2).close()
                 procs[-1].wait(timeout=6)
-            except Exception:
-                pass
+            except Exception as error:
+                log(f"Graceful stream shutdown failed: {error}")
         for p in procs:
             try:
                 p.terminate()
@@ -464,7 +464,7 @@ def pick_transport(dm: DeviceManager, log=print, quiet: bool = False,
     if usb:
         d = usb[0]
         udid = d.get("UniqueDeviceID") or d.get("Identifier")
-        dm.cfg.update(udid=udid, product_type=d.get("ProductType"))
+        dm.cfg.update(udid=udid, product_type=d.get("ProductType"), device_name=d.get("DeviceName"))
         device.save_config(dm.cfg)
         while True:
             try:

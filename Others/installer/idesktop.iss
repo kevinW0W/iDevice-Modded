@@ -1,5 +1,5 @@
 #ifndef AppVersion
-  #define AppVersion "0.1.16"
+  #define AppVersion "0.1.17"
 #endif
 #ifndef BuildDir
   #define BuildDir "..\build\installer"
@@ -67,6 +67,7 @@ Source: "{#ProjectRoot}\assets\idesktop-install-preview.png"; DestDir: "{app}\as
 Source: "{#ProjectRoot}\requirements.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#ProjectRoot}\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#ProjectRoot}\README.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#ProjectRoot}\uxplay\*"; DestDir: "{app}\uxplay"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#ProjectRoot}\..\iDesktop.bat"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#ProjectRoot}\extras\*"; DestDir: "{app}\extras"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "stop-processes.ps1"; DestDir: "{app}\installer"; Flags: ignoreversion
@@ -421,6 +422,37 @@ begin
     Result := 'Could not stop the existing iDesktop processes. Close iDesktop and retry setup.';
 end;
 
+procedure ConfigureAirPlayFirewall;
+var
+  ResultCode: Integer;
+  RuleName: String;
+  UxPlayExe: String;
+  Parameters: String;
+begin
+  RuleName := 'iDevice Modded AirPlay Receiver';
+  UxPlayExe := ExpandConstant('{app}\uxplay\bin\uxplay.exe');
+  if not FileExists(UxPlayExe) then
+  begin
+    MsgBox('Could not configure the AirPlay firewall rule because the bundled UxPlay executable was not found: ' +
+      UxPlayExe, mbError, MB_OK);
+    exit;
+  end;
+
+  Exec(ExpandConstant('{sys}\netsh.exe'),
+    'advfirewall firewall delete rule name="' + RuleName + '"',
+    '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  ResultCode := -1;
+  Parameters := 'advfirewall firewall add rule name="' + RuleName +
+    '" dir=in action=allow program="' + UxPlayExe +
+    '" enable=yes profile=private,public remoteip=localsubnet';
+  if not Exec(ExpandConstant('{sys}\netsh.exe'), Parameters, '',
+    SW_HIDE, ewWaitUntilTerminated, ResultCode) or (ResultCode <> 0) then
+    MsgBox('Could not configure the AirPlay firewall rule for UxPlay (exit code ' +
+      IntToStr(ResultCode) + '). Allow the bundled UxPlay executable through Windows Firewall ' +
+      'on the Private and Public profiles, restricted to the local subnet.',
+      mbError, MB_OK);
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   ResultCode: Integer;
@@ -484,7 +516,27 @@ begin
       IntToStr(ResultCode) + '). See ' + InstallLog + ' for details.');
 
   InstallAppleDevices;
+  ConfigureAirPlayFirewall;
   DeleteFile(ExpandConstant('{autoprograms}\iDesktop.lnk'));
   DeleteFile(ExpandConstant('{autoprograms}\Uninstall iDesktop.lnk'));
   DeleteFile(ExpandConstant('{autodesktop}\iDesktop.lnk'));
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  ResultCode: Integer;
+  RuleName: String;
+begin
+  if CurUninstallStep <> usUninstall then
+      exit;
+
+  RuleName := 'iDevice Modded AirPlay Receiver';
+  ResultCode := -1;
+  if not Exec(ExpandConstant('{sys}\netsh.exe'),
+      'advfirewall firewall delete rule name="' + RuleName + '"',
+      '', SW_HIDE, ewWaitUntilTerminated, ResultCode) or (ResultCode <> 0) then
+      MsgBox('Could not remove the AirPlay firewall rule during uninstall (exit code ' +
+        IntToStr(ResultCode) + '). Remove "' + RuleName +
+        '" from Windows Defender Firewall rules manually.',
+        mbError, MB_OK);
 end;

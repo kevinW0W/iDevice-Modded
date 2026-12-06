@@ -26,17 +26,46 @@ try { for (const s of ['left','right']) if (!localStorage.getItem('tray-'+s)) lo
  /* Big Screen: fullscreen, no chrome, toolbar slides up when the mouse nears the bottom edge. */
  body.ext-big #topbar, body.ext-big #left-tray, body.ext-big #right-tray { display:none !important }
  body.ext-big { overflow:hidden; background:#000 }
- body.ext-big #stage-wrap { padding:0; gap:0; justify-content:center; height:100vh }
+ body.ext-big #stage-wrap { padding:0; gap:0; justify-content:center; height:100vh; height:100dvh; min-height:100dvh }
  body.ext-big #stage::before { display:none }
  body.ext-big #bottom-row { position:fixed; left:50%; bottom:10px; transform:translate(-50%, 140%);
    transition:transform .18s ease; z-index:50; background:#111d; backdrop-filter:blur(8px);
-   border-radius:12px; padding:6px; max-width:96vw }
- body.ext-big.ext-show-row #bottom-row { transform:translate(-50%, 0) }
+   border-radius:12px; padding:6px; max-width:96vw; pointer-events:none }
+ body.ext-big.ext-show-row #bottom-row { transform:translate(-50%, 0); pointer-events:auto }
  body.ext-big canvas { border-radius:0 !important }
  #ext-toast { position:fixed; left:50%; bottom:14px; transform:translateX(-50%); background:#000c; color:#fff;
               font:12px system-ui; padding:6px 12px; border-radius:8px; pointer-events:none; opacity:0;
               transition:opacity .25s }
  #ext-toast.show { opacity:1 }
+ #ext-share-address { display:none; margin-left:10px; padding:4px 10px; border:1px solid #4a78a8;
+   border-radius:999px; color:#b9dcff; background:#17304a; font:12px system-ui,sans-serif; white-space:nowrap }
+ #ext-share-address.visible { display:inline-flex; align-items:center }
+ #ext-share-dialog-public-label, #ext-share-dialog-wda-label, #ext-share-dialog-airplay-label {
+   display:flex; align-items:center; gap:8px; margin:0 0 12px;
+   color:#d5dbe5; font:13px system-ui,sans-serif }
+ #ext-share-dialog-public-label input { accent-color:#e49b38 }
+ #ext-share-dialog-public-label.public-on { color:#ffd18a }
+ #ext-share-dialog-wda-label input { accent-color:#a88bff }
+ #ext-share-dialog-wda-label.wda-on { color:#d0c4ff }
+ #ext-share-dialog-airplay-label input { accent-color:#62c3ff }
+ #ext-share-dialog-airplay-label.airplay-on { color:#a9e3ff }
+ #ext-share-dialog-airplay-name { margin:-5px 0 12px; color:#98a7ba; font-size:12px }
+ #ext-share-dialog { width:min(520px,calc(100vw - 32px)); max-width:calc(100vw - 32px); padding:0;
+   border:1px solid #ffffff25; border-radius:16px; color:#f4f6fb; background:#171b24;
+   box-shadow:0 20px 70px #000b; font:14px/1.45 system-ui,sans-serif }
+ #ext-share-dialog::backdrop { background:#0009; backdrop-filter:blur(4px) }
+ #ext-share-card { padding:22px }
+ #ext-share-title { margin:0 0 8px; font-size:20px }
+ #ext-share-address-line { margin:0 0 14px; color:#c2c9d4 }
+ #ext-share-link { box-sizing:border-box; width:100%; min-height:40px; padding:8px 10px; border:1px solid #ffffff25;
+   border-radius:8px; color:#edf5ff; background:#0d1118; font:12px/1.4 ui-monospace,monospace }
+ #ext-share-actions { display:flex; justify-content:flex-end; gap:8px; margin-top:14px }
+ #ext-share-apply { min-height:28px; padding:4px 8px; font-size:12px; }
+ #ext-share-copy-status { min-height:18px; margin:9px 0 0; color:#a9d4ff; font-size:12px }
+ #ext-share-dialog button:focus-visible { outline:2px solid #65b7ff; outline-offset:2px }
+ #ext-shared-pip-placeholder { display:grid; place-items:center; box-sizing:border-box; width:100%; height:100%;
+   padding:24px; color:#c6d1df; text-align:center; font:14px/1.5 system-ui,sans-serif;
+   background:radial-gradient(ellipse at center,#1a2331,#080b11 72%); }
  /* Only show "Stream offline" when it lasts: brief gaps (window brought back from the background,
     a dropped keyframe, a still screen) recover by themselves within a second or two. */
  #offline-overlay:not(.hidden) { animation:ext-late 3s steps(1, end) both }
@@ -168,11 +197,45 @@ BODY_INJECT = """
 <div id="ext-toast"></div>
 <script>
 (() => {
-  const EXT = 'http://127.0.0.1:__EXT_PORT__';
+  const sharedViewer = document.querySelector('meta[name="idesktop-shared-viewer"]') !== null;
+  if (sharedViewer) document.body.classList.add('ext-shared');
+  const EXT = sharedViewer ? '/__idesktop/ext' : 'http://127.0.0.1:__EXT_PORT__';
+  const AIRPLAY = sharedViewer ? '/__idesktop/airplay' : 'http://127.0.0.1:__AIRPLAY_PORT__';
   const BOOT = '__BOOT_ID__';   // stream process instance: a new one makes this page reload itself
   const report = (msg) => fetch(EXT + '/log', {method: 'POST', body: JSON.stringify({msg})}).catch(() => {});
   window.addEventListener('error', (e) => report((e.message || '') + ' @' + (e.lineno || '?') + ' ' + (e.error && e.error.stack || '')));
   window.addEventListener('unhandledrejection', (e) => report('rejection: ' + (e.reason && (e.reason.stack || e.reason))));
+  let airplayReceiverEnabled = false, airplayHasFrame = false, airplayStatusErrorReported = false;
+  let receiverSupportsHevc = false, hevcSupportChecked = false;
+  function updateAirPlayAudioSource() {
+    const connected = airplayReceiverEnabled && airplayHasFrame;
+    window.__idesktop_set_audio_source?.(
+      connected ? AIRPLAY + '/audio.bin' : '/audio.bin',
+      connected ? 44100 : 48000
+    );
+  }
+  async function refreshAirPlayState() {
+    try {
+      const response = await fetch(AIRPLAY + '/status', {cache: 'no-store'});
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      const state = await response.json();
+      airplayReceiverEnabled = !!state.enabled;
+      airplayHasFrame = !!state.has_frame;
+      updateAirPlayAudioSource();
+      airplayStatusErrorReported = false;
+      if (airplayReceiverEnabled) document.getElementById('ext-hevc-warning')?.remove();
+    } catch (error) {
+      airplayReceiverEnabled = false;
+      airplayHasFrame = false;
+      updateAirPlayAudioSource();
+      if (!airplayStatusErrorReported) {
+        report('AirPlay relay status unavailable: ' + (error.message || error));
+        airplayStatusErrorReported = true;
+      }
+    }
+  }
+  refreshAirPlayState();
+  setInterval(refreshAirPlayState, 1500);
   const canvas = document.getElementById('c');
   const row = document.getElementById('bottom-row');
   const toastEl = document.getElementById('ext-toast');
@@ -288,6 +351,125 @@ BODY_INJECT = """
   moreBtn.className = 'btn'; moreBtn.textContent = 'More'; moreBtn.id = 'ext-more-btn';
   moreBtn.addEventListener('click', toggleMorePanels);
   row.appendChild(moreBtn);
+  const shareButton = document.createElement('button');
+  shareButton.className = 'btn'; shareButton.addEventListener('click', toggleLanShare);
+  shareButton.id = 'ext-share-ip';
+  if (!sharedViewer) row.appendChild(shareButton);
+  const shareAddress = document.createElement('span');
+  shareAddress.id = 'ext-share-address';
+  shareAddress.setAttribute('aria-live', 'polite');
+  if (!sharedViewer) document.getElementById('topbar')?.appendChild(shareAddress);
+  const shareDialog = document.createElement('dialog');
+  shareDialog.id = 'ext-share-dialog';
+  shareDialog.setAttribute('aria-labelledby', 'ext-share-title');
+  shareDialog.innerHTML = '<section id="ext-share-card">' +
+    '<h2 id="ext-share-title">Sharing is running</h2>' +
+    '<p id="ext-share-description">Use this IP address and port on another device:</p>' +
+    '<p id="ext-share-address-line"></p>' +
+    '<label id="ext-share-dialog-public-label"><input id="ext-share-dialog-public" type="checkbox">' +
+    'Allow Public (unsafe)</label>' +
+    '<label id="ext-share-dialog-wda-label" title="Allows a lower-rate video fallback when Automation is already running; it will not start Automation.">' +
+    '<input id="ext-share-dialog-wda" type="checkbox">WDA Video support</label>' +
+    '<label id="ext-share-dialog-airplay-label"><input id="ext-share-dialog-airplay" type="checkbox">' +
+    'Allow H.264 (Airplay)</label><p id="ext-share-dialog-airplay-name"></p>' +
+    '<label id="ext-share-link-label" for="ext-share-link">Access link (includes the temporary access token)</label>' +
+    '<input id="ext-share-link" type="text" readonly>' +
+    '<div id="ext-share-actions"><button class="btn" id="ext-share-apply" type="button">Apply</button>' +
+    '<button class="btn" id="ext-share-copy" type="button">Copy link</button>' +
+    '<button class="btn" id="ext-share-close" type="button">Close</button></div>' +
+    '<p id="ext-share-copy-status" role="status" aria-live="polite"></p></section>';
+  document.body.appendChild(shareDialog);
+  let sharePopup = null, sharePopupCloseHandler = null;
+  const shareDialogAddress = shareDialog.querySelector('#ext-share-address-line');
+  const shareDialogDescription = shareDialog.querySelector('#ext-share-description');
+  const shareDialogPublicInput = shareDialog.querySelector('#ext-share-dialog-public');
+  const shareDialogPublicLabel = shareDialog.querySelector('#ext-share-dialog-public-label');
+  const shareDialogWdaInput = shareDialog.querySelector('#ext-share-dialog-wda');
+  const shareDialogWdaLabel = shareDialog.querySelector('#ext-share-dialog-wda-label');
+  const shareDialogAirplayInput = shareDialog.querySelector('#ext-share-dialog-airplay');
+  const shareDialogAirplayLabel = shareDialog.querySelector('#ext-share-dialog-airplay-label');
+  const shareDialogAirplayName = shareDialog.querySelector('#ext-share-dialog-airplay-name');
+  const shareApplyButton = shareDialog.querySelector('#ext-share-apply');
+  const shareLinkLabel = shareDialog.querySelector('#ext-share-link-label');
+  const shareLinkInput = shareDialog.querySelector('#ext-share-link');
+  const shareCopyStatus = shareDialog.querySelector('#ext-share-copy-status');
+  shareDialog.querySelector('#ext-share-copy').addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(shareLinkInput.value);
+      shareCopyStatus.textContent = 'Access link copied.';
+    } catch (e) {
+      shareLinkInput.focus(); shareLinkInput.select();
+      shareCopyStatus.textContent = 'The access link is selected. Copy it manually.';
+    }
+  });
+  shareDialog.querySelector('#ext-share-close').addEventListener('click', () => {
+    shareDialog.close();
+    if (sharePopup) restoreSharePopup(true);
+  });
+  shareDialogPublicInput.addEventListener('change', () => {
+    shareDialogPublicLabel.classList.toggle('public-on', shareDialogPublicInput.checked);
+    refreshShareApplyButton();
+  });
+  shareDialogWdaInput.addEventListener('change', () => {
+    shareDialogWdaLabel.classList.toggle('wda-on', shareDialogWdaInput.checked);
+    refreshShareApplyButton();
+  });
+  shareDialogAirplayInput.addEventListener('change', () => {
+    shareDialogAirplayLabel.classList.toggle('airplay-on', shareDialogAirplayInput.checked);
+    refreshShareApplyButton();
+  });
+  shareApplyButton.addEventListener('click', applyShareAccessMode);
+  shareDialog.addEventListener('close', () => {
+    if (sharePopup) restoreSharePopup(true);
+  });
+  function restoreSharePopup(closePopup) {
+    const popup = sharePopup;
+    if (!popup) return;
+    sharePopup = null;
+    if (sharePopupCloseHandler) popup.removeEventListener('beforeunload', sharePopupCloseHandler);
+    sharePopupCloseHandler = null;
+    document.body.appendChild(shareDialog);
+    if (closePopup && !popup.closed) popup.close();
+  }
+  function handleSharePopupUnload(popup) {
+    if (sharePopup !== popup) return;
+    if (shareDialog.open) shareDialog.close();
+    restoreSharePopup(false);
+  }
+  function openSharePopup() {
+    if (sharePopup && !sharePopup.closed) {
+      sharePopup.focus();
+      return true;
+    }
+    if (sharePopup) restoreSharePopup(false);
+    const popup = window.open('about:blank', 'idesktop-share-info',
+      'popup=yes,width=560,height=360,resizable=yes');
+    if (!popup) return null;
+    sharePopup = popup;
+    try {
+      const popupDocument = popup.document;
+      popupDocument.open();
+      popupDocument.write('<!doctype html><html><head><meta charset="utf-8"><title>iDesktop sharing</title></head><body></body></html>');
+      popupDocument.close();
+      popupDocument.documentElement.style.height = '100%';
+      popupDocument.body.style.cssText = 'margin:0;min-height:100vh;background:#090b10;color:#f4f6fb;font:14px system-ui,sans-serif';
+      for (const resource of document.head.querySelectorAll('style,link[rel="stylesheet"]')) {
+        const copy = resource.cloneNode(true);
+        if (copy.tagName === 'LINK') copy.href = resource.href;
+        popupDocument.head.appendChild(copy);
+      }
+      popupDocument.body.appendChild(shareDialog);
+    } catch (error) {
+      report('Could not initialize the sharing information window: ' + error);
+      sharePopup = null;
+      document.body.appendChild(shareDialog);
+      popup.close();
+      return false;
+    }
+    sharePopupCloseHandler = () => handleSharePopupUnload(popup);
+    popup.addEventListener('beforeunload', sharePopupCloseHandler, {once:true});
+    return true;
+  }
   function panelIsOpen(side) {
     return !document.getElementById(side + '-tray')?.classList.contains('collapsed');
   }
@@ -334,9 +516,70 @@ BODY_INJECT = """
   bigBtn.title = 'Fill the whole monitor (Ctrl+B). Esc to exit.';
   row.appendChild(bigBtn);
   let bigFloat = false;   // Big Screen inside the floating phone's (already screen-sized) window
+  let bigToolbarHideTimer = 0;
+  function activeFullscreenElement() {
+    return document.fullscreenElement || document.webkitFullscreenElement ||
+      document.webkitCurrentFullScreenElement || document.mozFullScreenElement ||
+      document.msFullscreenElement || null;
+  }
+  function fullscreenFailure(action, error) {
+    const detail = error && error.message ? error.message : String(error || 'fullscreen unavailable');
+    report('Browser fullscreen ' + action + ' failed: ' + detail);
+    toast('Browser fullscreen was blocked; Big Screen still fills the page. Use F11 if needed.');
+  }
+  function requestBrowserFullscreen() {
+    const root = document.documentElement;
+    const request = root.requestFullscreen || root.webkitRequestFullscreen ||
+      root.webkitRequestFullScreen || root.mozRequestFullScreen || root.msRequestFullscreen;
+    if (typeof request !== 'function') {
+      toast('This browser cannot hide its controls; Big Screen will fill the page. Use F11 if available.');
+      return;
+    }
+    try {
+      const result = request.call(root);
+      if (result && typeof result.catch === 'function')
+        result.catch(error => fullscreenFailure('request', error));
+    } catch (error) {
+      fullscreenFailure('request', error);
+    }
+  }
+  function exitBrowserFullscreen() {
+    if (!activeFullscreenElement()) return;
+    const exit = document.exitFullscreen || document.webkitExitFullscreen ||
+      document.webkitCancelFullScreen || document.mozCancelFullScreen || document.msExitFullscreen;
+    if (typeof exit !== 'function') return;
+    try {
+      const result = exit.call(document);
+      if (result && typeof result.catch === 'function')
+        result.catch(error => fullscreenFailure('exit', error));
+    } catch (error) {
+      fullscreenFailure('exit', error);
+    }
+  }
+  function revealBigToolbar() {
+    if (!document.body.classList.contains('ext-big')) return;
+    document.body.classList.add('ext-show-row');
+    clearTimeout(bigToolbarHideTimer);
+    bigToolbarHideTimer = setTimeout(() => {
+      document.body.classList.remove('ext-show-row');
+      bigToolbarHideTimer = 0;
+    }, 2500);
+  }
+  function trackBigToolbarPointer(event) {
+    if (!document.body.classList.contains('ext-big')) return;
+    if (event.pointerType === 'touch') {
+      revealBigToolbar();
+    } else if (event.clientY > window.innerHeight - 90) {
+      revealBigToolbar();
+    } else {
+      clearTimeout(bigToolbarHideTimer);
+      bigToolbarHideTimer = 0;
+      document.body.classList.remove('ext-show-row');
+    }
+  }
   function setBig(on) {
     const body = document.body;
-    if (stored('ext-compact') !== '0') {
+    if (compactPref()) {
       // Floating phone: browser fullscreen would knock Edge out of the native-frame mode the
       // window clip relies on, so grow the phone inside the maximized window instead.
       if (on === bigFloat) return;
@@ -351,12 +594,14 @@ BODY_INJECT = """
       hadFrame = body.classList.contains('frame-on');
       body.classList.remove('frame-on');
       body.classList.add('ext-big');
-      document.documentElement.requestFullscreen?.().catch(() => {});
-      toast('Big Screen - move the mouse to the bottom edge for buttons, Esc to exit');
+      requestBrowserFullscreen();
+      toast('Big Screen - move or tap near the bottom edge for buttons, Esc to exit');
     } else {
       body.classList.remove('ext-big', 'ext-show-row');
+      clearTimeout(bigToolbarHideTimer);
+      bigToolbarHideTimer = 0;
       if (hadFrame) body.classList.add('frame-on');
-      if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+      exitBrowserFullscreen();
     }
     bigBtn.textContent = on ? 'Exit Big Screen' : 'Big Screen';
     try { localStorage.setItem('ext-big', on ? '1' : '0'); } catch (e) {}
@@ -1157,7 +1402,7 @@ BODY_INJECT = """
     deskBtn.textContent = on ? 'Exit Desktop Mode' : 'Desktop Mode';
     // Classic window: also go Big Screen (first, while we still hold the click's user gesture -
     // fullscreen needs it). The floating phone is already as big as the screen: text only.
-    const floating = stored('ext-compact') !== '0';
+    const floating = compactPref();
     if (!floating) setBig(on);
     if (on) {
       store('ext-desk', '1');
@@ -1185,20 +1430,35 @@ BODY_INJECT = """
     }
   }, true);
 
-  // Leaving fullscreen with Esc (handled by the browser) also leaves Big Screen.
+  // Escape exits native fullscreen first; in CSS-only browser mode it exits Big Screen directly.
   window.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape' || !bigFloat) return;
+    if (e.key !== 'Escape') return;
+    if (bigFloat) {
+      e.preventDefault(); e.stopImmediatePropagation();
+      if (deskOn) setDesktop(false); else setBig(false);
+      return;
+    }
+    if (compactPref() ||
+        (!document.body.classList.contains('ext-big') && !deskOn) ||
+        activeFullscreenElement()) return;
     e.preventDefault(); e.stopImmediatePropagation();
     if (deskOn) setDesktop(false); else setBig(false);
   }, true);
-  document.addEventListener('fullscreenchange', () => {
-    if (document.fullscreenElement) return;
-    if (deskOn) setDesktop(false); else setBig(false);   // Esc leaves Desktop Mode entirely
+  function syncFullscreenState() {
+    if (activeFullscreenElement() || compactPref() ||
+        (!document.body.classList.contains('ext-big') && !deskOn)) return;
+    if (deskOn) setDesktop(false); else setBig(false);
+  }
+  for (const eventName of ['fullscreenchange', 'webkitfullscreenchange',
+                           'mozfullscreenchange', 'MSFullscreenChange']) {
+    document.addEventListener(eventName, syncFullscreenState);
+  }
+  window.addEventListener('pointermove', trackBigToolbarPointer);
+  window.addEventListener('pointerdown', (event) => {
+    if (event.pointerType === 'touch') revealBigToolbar();
   });
-  window.addEventListener('mousemove', (e) => {
-    if (!document.body.classList.contains('ext-big')) return;
-    document.body.classList.toggle('ext-show-row', e.clientY > window.innerHeight - 90);
-  });
+  window.addEventListener('mousemove', trackBigToolbarPointer);
+  window.addEventListener('touchstart', revealBigToolbar, {passive: true});
 
   // Pinch goes through WebDriverAgent (native touch is single-finger). Each one takes ~1-3 s in
   // XCTest, so zoom input arriving meanwhile is merged into one queued pinch, not dropped.
@@ -1294,13 +1554,14 @@ BODY_INJECT = """
   // it ~3x with `image-rendering:-webkit-optimize-contrast`, which Chromium treats as
   // nearest-neighbour -> jagged text. Instead draw each frame at the on-screen pixel size with
   // the browser's high-quality resampler. Touch mapping is normalised, so it is unaffected.
+  const DEFAULT_SCREEN_WIDTH = 1296, DEFAULT_SCREEN_HEIGHT = 2816;
   let natW = 0, natH = 0;          // rotated stream footprint (what the canvas shows)
 
   // Edge's hardware HEVC decoder (Media Foundation) reports every frame as 1280x720 -- a
   // default -- instead of the stream's real portrait size, so the viewer drew the top 720 rows
   // of a 1328x2896 buffer as a "landscape" strip. Read the true visible size from the SPS
-  // (pic size minus conformance window) and re-wrap frames whose reported size is wrong.
-  let spsW = 0, spsH = 0;
+  // (pic size and conformance-window offset) and re-wrap frames whose reported size is wrong.
+  let spsW = 0, spsH = 0, spsX = 0, spsY = 0;
   function parseSpsSize(b64) {
     const hv = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
     let p = 22, n = hv[p++], sps = null;
@@ -1330,48 +1591,63 @@ BODY_INJECT = """
     for (let i = 0; i < maxSub; i++) { if (subP[i]) u(88); if (subL[i]) u(8); }
     ue();                                            // sps_seq_parameter_set_id
     const chroma = ue(); if (chroma === 3) u(1);
-    let w = ue(), h = ue();
+    let w = ue(), h = ue(), x = 0, y = 0;
     if (u(1)) {                                      // conformance window
       const sw = (chroma === 1 || chroma === 2) ? 2 : 1, sh = chroma === 1 ? 2 : 1;
       const l = ue(), r = ue(), t = ue(), bo = ue();
+      x = sw * l; y = sh * t;
       w -= sw * (l + r); h -= sh * (t + bo);
     }
-    return (w > 0 && h > 0) ? [w, h] : null;
+    return (w > 0 && h > 0) ? {width: w, height: h, x, y} : null;
   }
   async function loadSps() {
     try {
       const j = await (await fetch('/codec')).json();
       const s = j.description && parseSpsSize(j.description);
-      if (s) { [spsW, spsH] = s; log('stream size from SPS: ' + spsW + 'x' + spsH); }
+      if (s) {
+        spsW = s.width; spsH = s.height; spsX = s.x; spsY = s.y;
+        log('stream visible rect from SPS: ' + spsX + ',' + spsY + ' ' + spsW + 'x' + spsH);
+      }
     } catch (e) {}
   }
   loadSps();
   setInterval(loadSps, 15000);
-  // The HD stream is HEVC. Windows decodes it only with a hardware decoder plus Microsoft's
-  // "HEVC Video Extensions"; without them the screen would just stay black, so say why.
+  // HEVC is decoded by the browser/device receiving this page.
   (async () => {
     let ok = false;
     try { ok = !!window.VideoDecoder && (await VideoDecoder.isConfigSupported({codec: 'hev1.1.6.L150.B0'})).supported; }
     catch (e) {}
+    receiverSupportsHevc = ok;
+    hevcSupportChecked = true;
+    await refreshAirPlayState();
+    if (airplayReceiverEnabled) return;
     if (ok) return;
     const d = document.createElement('div');
+    d.id = 'ext-hevc-warning';
     d.style.cssText = 'position:fixed;left:50%;top:40%;transform:translate(-50%,-50%);z-index:99;max-width:300px;' +
       'background:#1c1c20;color:#eee;border:1px solid #3a3a40;border-radius:14px;padding:16px;font:13px system-ui;text-align:center';
-    d.innerHTML = '<b>This PC cannot decode the HD video (HEVC).</b><br><br>Install <i>HEVC Video Extensions</i> ' +
-      'from the Microsoft Store, then reopen iDesktop.<br><br><button class="btn">Open the Store page</button>';
-    d.querySelector('button').onclick = () => { location.href = 'ms-windows-store://pdp/?ProductId=9NMZLZ57R3T7'; };
+    const isWindows = /Windows/i.test(navigator.userAgent);
+    d.innerHTML = isWindows
+      ? '<b>This device or browser cannot decode HEVC video.</b><br><br>On Windows, install <i>HEVC Video Extensions</i> ' +
+        'from the Microsoft Store, then reopen the viewer.<br><br><button class="btn">Open the Store page</button>'
+      : '<b>This device or browser cannot decode HEVC video.</b><br><br>Try an up-to-date browser on a device with HEVC ' +
+        'WebCodecs support.';
+    const storeButton = d.querySelector('button');
+    if (storeButton) storeButton.onclick = () => { location.href = 'ms-windows-store://pdp/?ProductId=9NMZLZ57R3T7'; };
     document.body.appendChild(d);
   })();  // the stream restarts at a new size after rotation / reconnect
 
   function fixFrame(f) {
     // Per frame: iOS switches the buffer to landscape when the foreground app rotates, so the
-    // true size can change at any time. Prefer the SPS size when it fits this frame's buffer,
-    // else the coded size (this stream has no conformance cropping).
-    let w = f.codedWidth, h = f.codedHeight;
-    if (spsW && spsH && spsW <= w && spsH <= h && (spsW > spsH) === (w > h)) { w = spsW; h = spsH; }
-    if (f.displayWidth === w && f.displayHeight === h) return null;
+    // true size can change at any time. Prefer the SPS visible rectangle when it fits the buffer.
+    let x = 0, y = 0, w = f.codedWidth, h = f.codedHeight;
+    if (spsW && spsH && spsX + spsW <= w && spsY + spsH <= h &&
+        (spsW > spsH) === (w > h)) {
+      x = spsX; y = spsY; w = spsW; h = spsH;
+    }
+    if (f.displayWidth === w && f.displayHeight === h && x === 0 && y === 0) return null;
     try {
-      return new VideoFrame(f, {visibleRect: {x: 0, y: 0, width: w, height: h}, displayWidth: w, displayHeight: h});
+      return new VideoFrame(f, {visibleRect: {x, y, width: w, height: h}, displayWidth: w, displayHeight: h});
     } catch (e) { return null; }
   }
 
@@ -1448,9 +1724,12 @@ BODY_INJECT = """
     return Math.max(screenWidth, Math.min(viewportWidth - 24, 760));
   }
   window.fitCanvasToViewport = function () {
-    // No video yet (e.g. iOS refusing to stream during a call): still draw the floating phone, at
-    // the stream's size from the SPS or an iPhone's usual portrait shape, so it isn't just empty.
-    if ((!natW || !natH) && stored('ext-compact') !== '0') { natW = spsW || 1320; natH = spsH || 2868; }
+    if (sharedPipLayout) { sharedPipLayout(); return; }
+    // No video yet (e.g. iOS refusing to stream during a call): use the SPS or this screen size.
+    if ((!natW || !natH) && compactPref()) {
+      natW = spsW || DEFAULT_SCREEN_WIDTH;
+      natH = spsH || DEFAULT_SCREEN_HEIGHT;
+    }
     if (!natW || !natH) return;
     try { if (compactLayout()) return; } catch (e) { report('compactLayout: ' + e.stack); }
     const frameOn = document.body.classList.contains('frame-on');
@@ -1463,7 +1742,8 @@ BODY_INJECT = """
     stageWrap.style.setProperty('--ext-center-shift', stageCenterOffset(...trayWidths) + 'px');
     const z = (typeof zoom === 'number' ? zoom : 1);
     stageWrap.classList.toggle('zoomed', z > 1);
-    const vw = document.documentElement.clientWidth, vh = document.documentElement.clientHeight;
+    const vw = Math.round(window.visualViewport?.width || document.documentElement.clientWidth);
+    const vh = Math.round(window.visualViewport?.height || document.documentElement.clientHeight);
     const fitPadding = big ? 0 : 40;
     const availW = big ? vw : centeredStageAvailableWidth(vw, ...trayWidths, fitPadding);
     const stageStyle = getComputedStyle(stageWrap);
@@ -1478,7 +1758,7 @@ BODY_INJECT = """
     if (zoomResetButton) zoomResetButton.textContent = Math.round(z * 100) + '%';
     const frameExtra = frameOn ? Math.max(10, Math.min(natW, natH) * 0.07) : 0;
     const scale = Math.min(availW / (natW + frameExtra),
-                           availH / (natH + frameExtra)) * z;
+                           availH / (natH + frameExtra)) * (big ? 1 : z);
     const w = natW * scale, h = natH * scale;
     canvas.style.width = w + 'px';
     canvas.style.height = h + 'px';
@@ -1496,10 +1776,13 @@ BODY_INJECT = """
       screenRect.left, screenRect.width, dockRect.left, dockRect.width, currentDockOffset) + 'px');
     positionNotch();
   };
-  window.addEventListener('resize', () => {
+  const refitCanvas = () => {
     window.fitCanvasToViewport();
     if (lastFrame) { try { window.drawFrame(lastFrame); } catch (e) {} }  // re-render at the new size now
-  });
+  };
+  window.addEventListener('resize', refitCanvas);
+  window.visualViewport?.addEventListener('resize', refitCanvas);
+  window.addEventListener('orientationchange', refitCanvas);
   if (typeof ResizeObserver === 'function') {
     const trayObserver = new ResizeObserver(() => window.fitCanvasToViewport());
     trayObserver.observe(row);
@@ -1514,18 +1797,379 @@ BODY_INJECT = """
   // body, its side buttons and the floating controls; everything else shows the desktop. Drag the
   // phone's rim to move it. The round button beside it (or Ctrl+M, or right-click the rim) shows
   // the floating command buttons.
-  const compactPref = () => stored('ext-compact') !== '0';
+  const compactPref = () => !sharedViewer && stored('ext-compact') !== '0';
   const extPhone = document.createElement('div'); extPhone.id = 'ext-phone';
   const extBezel = document.createElement('div'); extBezel.id = 'ext-bezel';
   const deviceFrame = document.getElementById('device-frame');
   const frameNotch = document.createElement('div'); frameNotch.id = 'ext-notch';
   deviceFrame.appendChild(frameNotch);
+  let sharedPipWindow = null, sharedPipVideo = null, sharedPipButton = null, sharedPipOpening = false;
+  let sharedPipLayout = null;
+  const isMobileBrowser = () => /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+    (/Macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+  const supportsCanvasPictureInPicture = () => typeof canvas.captureStream === 'function' &&
+    typeof HTMLVideoElement !== 'undefined' &&
+    ((document.pictureInPictureEnabled &&
+      typeof HTMLVideoElement.prototype.requestPictureInPicture === 'function') ||
+     typeof HTMLVideoElement.prototype.webkitSetPresentationMode === 'function');
+  async function openCanvasPictureInPicture() {
+    const video = document.createElement('video');
+    video.muted = true; video.autoplay = true; video.playsInline = true; video.setAttribute('aria-hidden', 'true');
+    video.style.cssText = 'position:fixed;left:-2px;top:-2px;width:1px;height:1px;opacity:0;pointer-events:none';
+    const stream = canvas.captureStream(30);
+    video.srcObject = stream;
+    document.body.appendChild(video);
+    sharedPipVideo = video;
+    let cleaned = false;
+    const cleanup = () => {
+      if (cleaned) return;
+      cleaned = true;
+      for (const track of stream.getTracks()) track.stop();
+      video.srcObject = null; video.remove();
+      if (sharedPipVideo === video) sharedPipVideo = null;
+      if (sharedPipButton) sharedPipButton.textContent = 'Floating Phone';
+    };
+    video.addEventListener('leavepictureinpicture', cleanup, {once: true});
+    video.addEventListener('webkitpresentationmodechanged', () => {
+      if (video.webkitPresentationMode === 'picture-in-picture') {
+        if (sharedPipButton) sharedPipButton.textContent = 'Close Floating Phone';
+      } else {
+        cleanup();
+      }
+    });
+    video.addEventListener('enterpictureinpicture', () => {
+      if (sharedPipButton) sharedPipButton.textContent = 'Close Floating Phone';
+    }, {once: true});
+    try {
+      const playing = video.play();
+      const pip = typeof video.requestPictureInPicture === 'function'
+        ? video.requestPictureInPicture()
+        : video.webkitSetPresentationMode('picture-in-picture');
+      await Promise.all([playing, pip]);
+    } catch (error) {
+      if (document.pictureInPictureElement !== video) cleanup();
+      throw error;
+    }
+  }
+  async function toggleSharedPictureInPicture() {
+    if (sharedPipWindow && !sharedPipWindow.closed) {
+      sharedPipWindow.close();
+      return;
+    }
+    if (sharedPipVideo && (document.pictureInPictureElement === sharedPipVideo ||
+        sharedPipVideo.webkitPresentationMode === 'picture-in-picture')) {
+      if (document.pictureInPictureElement === sharedPipVideo) await document.exitPictureInPicture();
+      else sharedPipVideo.webkitSetPresentationMode('inline');
+      return;
+    }
+    if (isMobileBrowser()) {
+      if (!supportsCanvasPictureInPicture()) {
+        toast('Video Picture-in-Picture is unavailable in this mobile browser. Keep the viewer open in this tab.');
+        return;
+      }
+      sharedPipOpening = true;
+      try {
+        await openCanvasPictureInPicture();
+      } catch (error) {
+        report('Mobile video Picture-in-Picture failed: ' + error);
+        toast('This mobile browser could not open video Picture-in-Picture.');
+      } finally {
+        sharedPipOpening = false;
+      }
+      return;
+    }
+    const pipApi = window.documentPictureInPicture;
+    if (!sharedViewer || (!pipApi?.requestWindow && typeof window.open !== 'function' &&
+        !supportsCanvasPictureInPicture()) || sharedPipOpening) return;
+    sharedPipOpening = true;
+    let pipWindow = null;
+    let placeholder = null;
+    let toolsPlaceholder = null;
+    let phonePlaceholder = null;
+    let homeBarPlaceholder = null;
+    let pipMenu = null;
+    let originalPipControlStyles = null;
+    let originalHardwareStyles = null;
+    let originalHomeBarStyle;
+    const pipMoved = [];
+    const moveIntoPip = (node, dest) => {
+      if (!node || node.parentNode === dest) return;
+      pipMoved.push([node, node.parentNode, node.nextSibling]);
+      dest.appendChild(node);
+    };
+    const restorePipNodes = () => {
+      while (pipMoved.length) {
+        const [node, parent, sibling] = pipMoved.pop();
+        parent.insertBefore(node, sibling && sibling.parentNode === parent ? sibling : null);
+      }
+      if (originalHardwareStyles) {
+        for (const [node, style] of originalHardwareStyles) {
+          if (style === null) node.removeAttribute('style');
+          else node.setAttribute('style', style);
+        }
+        originalHardwareStyles = null;
+      }
+      if (originalHomeBarStyle !== undefined) {
+        if (originalHomeBarStyle === null) homeBar.removeAttribute('style');
+        else homeBar.setAttribute('style', originalHomeBarStyle);
+        originalHomeBarStyle = undefined;
+      }
+      if (originalPipControlStyles) {
+        for (const [node, style] of originalPipControlStyles) {
+          if (style === null) node.removeAttribute('style');
+          else node.setAttribute('style', style);
+        }
+        originalPipControlStyles = null;
+      }
+    };
+    try {
+      const pipPadding = 12;
+      const phoneAspect = natW > 0 && natH > 0 ? natW / natH : DEFAULT_SCREEN_WIDTH / DEFAULT_SCREEN_HEIGHT;
+      const phoneLength = Math.min((screen.availHeight || 900) * 0.84, 1000);
+      const rim = Math.max(3, Math.round(phoneLength * 0.0035));
+      const bezel = Math.max(7, Math.round(phoneLength * 0.009));
+      const edge = rim + bezel;
+      const screenHeight = phoneLength - edge * 2;
+      const phoneWidth = Math.round(screenHeight * phoneAspect) + edge * 2;
+      const pipWidth = Math.round(phoneWidth + pipPadding * 2);
+      const pipHeight = Math.round(phoneLength + HOMEBAR_H + HOMEBAR_GAP + pipPadding * 2);
+      if (pipApi?.requestWindow) {
+        pipWindow = await pipApi.requestWindow({
+          width: pipWidth,
+          height: pipHeight,
+          preferInitialWindowPlacement: true,
+        });
+      } else {
+        pipWindow = window.open(
+          '',
+          'iDesktopFloatingViewer',
+          `popup=yes,width=${pipWidth},height=${pipHeight},resizable=yes`,
+        );
+        if (!pipWindow) throw new Error('The browser blocked the Floating Phone window.');
+        toast('Document PiP is unavailable; opened a floating window with phone tools.');
+      }
+      sharedPipWindow = pipWindow;
+      const pipDoc = pipWindow.document;
+      pipDoc.title = 'iDesktop Floating Viewer';
+      const base = pipDoc.createElement('base');
+      base.href = location.href;
+      pipDoc.head.appendChild(base);
+      for (const source of document.querySelectorAll('style, link[rel="stylesheet"]')) {
+        const copy = source.cloneNode(true);
+        if (copy.tagName === 'LINK') copy.href = source.href;
+        pipDoc.head.appendChild(copy);
+      }
+
+      const style = pipDoc.createElement('style');
+      style.textContent =
+        'html,body{width:100%;height:100%;margin:0;overflow:hidden;background:#080b11;color:#f3f6fb}' +
+        '#ext-pip-stage{position:fixed;z-index:0;inset:0;background:#080b11}';
+      pipDoc.head.appendChild(style);
+      pipDoc.body.className = 'ext-compact ext-shared-floating';
+      const stage = pipDoc.createElement('main');
+      stage.id = 'ext-pip-stage';
+      toolsPlaceholder = document.createComment('iDesktop PiP tools');
+      phonePlaceholder = document.createComment('iDesktop PiP phone');
+      homeBarPlaceholder = document.createComment('iDesktop PiP home bar');
+      extCtl.parentNode.insertBefore(toolsPlaceholder, extCtl);
+      extPhone.parentNode.insertBefore(phonePlaceholder, extPhone);
+      homeBar.parentNode.insertBefore(homeBarPlaceholder, homeBar);
+
+      placeholder = document.createElement('div');
+      placeholder.id = 'ext-shared-pip-placeholder';
+      placeholder.textContent = 'Floating Phone is open. Use its controls or choose Classic window to return.';
+      const hardwareButtons = [...deviceFrame.querySelectorAll('.hw')];
+      originalHardwareStyles = new Map([...hardwareButtons, camCtl].map(node =>
+        [node, node.getAttribute('style')]));
+      originalHomeBarStyle = homeBar.getAttribute('style');
+      moveIntoPip(canvas, extBezel);
+      moveIntoPip(frameNotch, extBezel);
+      moveIntoPip(document.getElementById('offline-overlay'), extBezel);
+      moveIntoPip(basic, extBezel);
+      moveIntoPip(disc, extBezel);
+      moveIntoPip(paused, extBezel);
+      for (const button of hardwareButtons) moveIntoPip(button, extPhone);
+      deviceFrame.parentNode.replaceChild(placeholder, deviceFrame);
+      pipDoc.body.replaceChildren(stage, extPhone, homeBar, extCtl);
+      updateNotchState();
+      pipDoc.body.classList.toggle('ext-basic-on', basicOn && basic.naturalWidth > 0);
+      if (sharedPipButton) sharedPipButton.textContent = 'Close Floating Phone';
+      pipMenu = pipDoc.createElement('div');
+      pipMenu.id = 'ext-pip-tools-menu';
+      extCtl.appendChild(pipMenu);
+      for (const pill of pills) moveIntoPip(pill.el, pipMenu);
+      originalPipControlStyles = new Map([extCtl, fab, ...pills.map(pill => pill.el)].map(node =>
+        [node, node.getAttribute('style')]));
+
+      sharedPipLayout = () => {
+        if (!pipWindow || pipWindow.closed) return;
+        const vw = pipWindow.innerWidth, vh = pipWindow.innerHeight;
+        const aspect = natW > 0 && natH > 0 ? natW / natH : DEFAULT_SCREEN_WIDTH / DEFAULT_SCREEN_HEIGHT;
+        const sideways = aspect > 1;
+        const FAB = 40, PH = 32, PW = 196, PAD = pipPadding, GAP = 14;
+        const controlWidth = PW;
+        const frameFor = (length) => {
+          const RIM = Math.max(3, Math.round(length * 0.0035));
+          const B = Math.max(7, Math.round(length * 0.009));
+          const E = RIM + B;
+          let sw, sh;
+          if (sideways) { sw = length - 2 * E; sh = sw / aspect; }
+          else { sh = length - 2 * E; sw = sh * aspect; }
+          sw = Math.round(sw); sh = Math.round(sh);
+          const pw = sw + 2 * E, ph = sh + 2 * E;
+          return {RIM, B, E, sw, sh, pw, ph, R: Math.round(Math.min(sw, sh) * 0.13) + E};
+        };
+        const showHomeBar = vh >= 180;
+        const homeSpace = showHomeBar ? HOMEBAR_H + HOMEBAR_GAP : 0;
+        const controlsGutter = menuOpen && vw >= 420 ? controlWidth + GAP + PAD : 0;
+        const phoneAvailW = Math.max(40, vw - PAD * 2 - controlsGutter);
+        const phoneAvailH = Math.max(40, vh - PAD * 2 - homeSpace);
+        const maxByHeight = sideways ? phoneAvailH * aspect : phoneAvailH;
+        const maxByWidth = sideways ? phoneAvailW : phoneAvailW / aspect;
+        let length = Math.max(40, Math.min(1000, maxByHeight, maxByWidth));
+        let frame = frameFor(length);
+        while ((frame.pw > phoneAvailW || frame.ph > phoneAvailH) && length > 40) {
+          length = Math.max(40, length - 2);
+          frame = frameFor(length);
+        }
+        const phoneAreaWidth = vw - controlsGutter;
+        const X = Math.max(PAD, Math.round((phoneAreaWidth - frame.pw) / 2));
+        const OY = Math.max(PAD, Math.round((vh - frame.ph - homeSpace) / 2));
+        place(extPhone, X, OY, frame.pw, frame.ph, frame.R);
+        place(extBezel, frame.RIM, frame.RIM, frame.pw - 2 * frame.RIM, frame.ph - 2 * frame.RIM,
+          frame.R - frame.RIM);
+        place(canvas, frame.B, frame.B, frame.sw, frame.sh,
+          Math.round(Math.min(frame.sw, frame.sh) * 0.13));
+        positionNotch();
+        const side = [];
+        for (const button of extPhone.querySelectorAll('.hw')) {
+          const pos = parseFloat(button.style.getPropertyValue('--pos')) / 100;
+          const len = parseFloat(button.style.getPropertyValue('--len')) / 100;
+          side.push([button, button.classList.contains('hw-r'), pos, len]);
+        }
+        side.push([camCtl, true, 0.53, 0.085]);
+        for (const [button, right, pos, len] of side) {
+          if (!(pos >= 0)) { button.style.display = 'none'; continue; }
+          button.style.display = '';
+          const span = sideways ? frame.pw : frame.ph;
+          const segment = Math.max(4, Math.round(span * len));
+          const along = Math.round(span * pos);
+          let bx, by, bw, bh;
+          if (visualRotation === 90) {
+            bx = Math.max(0, Math.min(frame.pw - segment, frame.pw - along - segment));
+            by = right ? frame.ph - 1 : -3;
+            bw = segment; bh = 4;
+          } else if (visualRotation === -90) {
+            bx = Math.max(0, Math.min(frame.pw - segment, along));
+            by = right ? -3 : frame.ph - 1;
+            bw = segment; bh = 4;
+          } else {
+            const flipped = visualRotation === 180;
+            bx = (right !== flipped) ? frame.pw - 1 : -3;
+            by = Math.max(0, Math.min(frame.ph - segment, flipped ? frame.ph - along - segment : along));
+            bw = 4; bh = segment;
+          }
+          Object.assign(button.style, {left: bx + 'px', top: by + 'px', width: bw + 'px', height: bh + 'px'});
+        }
+        const homeWidth = Math.round(Math.min(150, frame.pw * 0.36));
+        homeBar.style.display = showHomeBar ? 'flex' : 'none';
+        if (showHomeBar) {
+          place(homeBar, X + Math.round((frame.pw - homeWidth) / 2),
+            OY + frame.ph + HOMEBAR_GAP, homeWidth, HOMEBAR_H, 10);
+        }
+        extCtl.style.left = '0px';
+        extCtl.style.top = '0px';
+        extCtl.style.width = vw + 'px';
+        extCtl.style.height = vh + 'px';
+        extCtl.style.pointerEvents = 'none';
+        pipMenu.style.display = menuOpen ? 'flex' : 'none';
+        pipMenu.style.position = 'absolute';
+        pipMenu.style.left = Math.max(PAD, vw - controlWidth - PAD) + 'px';
+        pipMenu.style.top = PAD + 'px';
+        pipMenu.style.width = controlWidth + 'px';
+        pipMenu.style.height = Math.max(0, vh - PAD * 2 - FAB - GAP) + 'px';
+        pipMenu.style.boxSizing = 'border-box';
+        pipMenu.style.flexDirection = 'column';
+        pipMenu.style.gap = '4px';
+        pipMenu.style.overflowY = 'auto';
+        pipMenu.style.overflowX = 'hidden';
+        pipMenu.style.pointerEvents = 'auto';
+        place(fab, vw - PAD - FAB, vh - PAD - FAB, FAB, FAB, 10);
+        fab.style.pointerEvents = 'auto';
+        for (const pill of pills) {
+          const show = menuOpen && !pill.el.classList.contains('hidden-pill');
+          pill.el.classList.toggle('show', show);
+          if (pill.gap) pill.el.style.marginTop = '8px';
+          else pill.el.style.marginTop = '0';
+          pill.el.style.position = 'relative';
+          pill.el.style.left = 'auto';
+          pill.el.style.top = 'auto';
+          pill.el.style.width = '100%';
+          pill.el.style.height = PH + 'px';
+          pill.el.style.flex = '0 0 auto';
+          pill.el.style.pointerEvents = 'auto';
+          pill.el.style.borderRadius = '8px';
+        }
+      };
+      sharedPipLayout();
+
+      pipWindow.addEventListener('resize', () => {
+        if (pipWindow.closed) return;
+        sharedPipLayout?.();
+      });
+      pipWindow.addEventListener('pagehide', () => {
+        if (sharedPipWindow !== pipWindow) return;
+        if (phonePlaceholder?.isConnected) phonePlaceholder.replaceWith(extPhone);
+        if (placeholder?.isConnected) placeholder.replaceWith(deviceFrame);
+        if (homeBarPlaceholder?.isConnected) homeBarPlaceholder.replaceWith(homeBar);
+        if (toolsPlaceholder?.isConnected) toolsPlaceholder.replaceWith(extCtl);
+        restorePipNodes();
+        pipMenu?.remove();
+        pipMenu = null;
+        sharedPipWindow = null;
+        sharedPipLayout = null;
+        setMenu(false);
+        if (sharedPipButton) sharedPipButton.textContent = 'Floating Phone';
+        setTimeout(() => window.fitCanvasToViewport(), 0);
+      });
+      pipWindow.focus();
+    } catch (error) {
+      if (pipWindow && !pipWindow.closed) pipWindow.close();
+      if (phonePlaceholder?.isConnected) phonePlaceholder.replaceWith(extPhone);
+      if (placeholder?.isConnected) placeholder.replaceWith(deviceFrame);
+      if (homeBarPlaceholder?.isConnected) homeBarPlaceholder.replaceWith(homeBar);
+      if (toolsPlaceholder?.isConnected) toolsPlaceholder.replaceWith(extCtl);
+      restorePipNodes();
+      pipMenu?.remove();
+      pipMenu = null;
+      sharedPipWindow = null;
+      sharedPipLayout = null;
+      setMenu(false);
+      if (supportsCanvasPictureInPicture()) {
+        try {
+          await openCanvasPictureInPicture();
+          toast('This browser only supports video PiP; use the tab for phone tools.');
+          return;
+        } catch (fallbackError) {
+          report('Picture in Picture failed: ' + error + '; canvas fallback failed: ' + fallbackError);
+        }
+      } else {
+        report('Could not open Picture in Picture: ' + error);
+      }
+      toast('This browser could not open Picture in Picture.');
+    } finally {
+      sharedPipOpening = false;
+    }
+  }
   let proNotch = stored('ext-pro-notch') === '1' || stored('ext-notch-mode') === 'pro';
   let notchButton = null;
   const notchLabel = () => 'Pro Notch: ' + (proNotch ? 'on' : 'off');
   const notchTip = () => 'Show or hide the Pro Dynamic Island over the mirrored screen';
   function updateNotchState() {
     document.body.classList.toggle('ext-notch-visible', proNotch);
+    const pipBody = sharedPipWindow && !sharedPipWindow.closed
+      ? sharedPipWindow.document.body : null;
+    if (pipBody) pipBody.classList.toggle('ext-notch-visible', proNotch);
     if (notchButton) {
       notchButton.textContent = notchLabel();
       notchButton.title = notchTip();
@@ -1603,9 +2247,11 @@ BODY_INJECT = """
   const moveInto = (node, dest) => { if (!node || node.parentNode === dest) return;
                                      moved.push([node, node.parentNode, node.nextSibling]); dest.appendChild(node); };
   const restoreMoved = () => { while (moved.length) { const [n, p, s] = moved.pop(); p.insertBefore(n, s && s.parentNode === p ? s : null); } };
-  const winCmd = (cmd) => fetch(EXT + '/window/cmd', {method: 'POST', body: JSON.stringify({cmd})})
-    .then(r => r.ok).catch(() => false);
+  const winCmd = (cmd) => sharedViewer ? Promise.resolve(false) :
+    fetch(EXT + '/window/cmd', {method: 'POST', body: JSON.stringify({cmd})})
+      .then(r => r.ok).catch(() => false);
   async function pinStatus() {
+    if (sharedViewer) return;
     for (let attempt = 0; attempt < 20; attempt++) {
       try {
         const response = await fetch(EXT + '/window/cmd', {method: 'POST', body: JSON.stringify({cmd: 'pin-status'})});
@@ -1645,6 +2291,7 @@ BODY_INJECT = """
     kbd: '<rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/>',
     keys: '<circle cx="7" cy="7" r="2"/><circle cx="17" cy="7" r="2"/><circle cx="7" cy="17" r="2"/><circle cx="17" cy="17" r="2"/><path d="M9 7h6M7 9v6M17 9v6M9 17h6"/>',
     more: '<circle cx="5.5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="18.5" cy="12" r="1.2"/>',
+    share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.7 10.7l6.6-4.4M8.7 13.3l6.6 4.4"/>',
   };
   const svg = (k) => '<svg viewBox="0 0 24 24">' + ICON[k] + '</svg>';
   const soundBtnUp = document.getElementById('sound-toggle');
@@ -1678,14 +2325,216 @@ BODY_INJECT = """
        wheelSpeed = WHEEL_SPEEDS[(i + 1) % WHEEL_SPEEDS.length][1]; store('ext-wheel', String(wheelSpeed));
      }],
      ['refresh', 'Refresh', () => location.reload()],
-     ['layout', 'Classic window', () => { store('ext-compact', '0'); setMenu(false); window.fitCanvasToViewport(); }],
+     ['layout', 'Classic window', () => {
+       if (sharedViewer && sharedPipWindow) { sharedPipWindow.close(); return; }
+       store('ext-compact', '0'); setMenu(false); window.fitCanvasToViewport();
+     }],
+     ['share', () => sharing ? 'Stop sharing' : 'Share IP', toggleLanShare],
      ['unplug', 'Disconnect', () => disconnect()],
      ['min', 'Minimize', () => winCmd('min')],
      ['close', 'Quit', () => winCmd('close'), 'danger']],
   ];
   // Automation = WebDriverAgent (auto-rotate, pinch, "Sound on PC only"). While it runs iOS shows
   // "Automation Running"; holding both volume buttons on the phone also turns it off.
-  const CTL = 'http://127.0.0.1:__CTL_PORT__/automation';
+  const CTL = (sharedViewer ? '/__idesktop/ctl' : 'http://127.0.0.1:__CTL_PORT__') + '/automation';
+  let sharing = false, sharingPublic = false, sharingWdaVideo = false, sharingAirplay = false, shareUrl = '';
+  let shareAirplayName = 'iDevice iPhone';
+  const shareEndpoint = () => CTL.replace('/automation', '/share');
+  function refreshShareApplyButton() {
+    shareDialogPublicLabel.classList.toggle('public-on', shareDialogPublicInput.checked);
+    shareDialogWdaLabel.classList.toggle('wda-on', shareDialogWdaInput.checked);
+    shareDialogAirplayLabel.classList.toggle('airplay-on', shareDialogAirplayInput.checked);
+    const changed = shareDialogPublicInput.checked !== sharingPublic ||
+      shareDialogWdaInput.checked !== sharingWdaVideo ||
+      shareDialogAirplayInput.checked !== sharingAirplay;
+    shareApplyButton.disabled = !sharing || !changed;
+    shareApplyButton.textContent = changed ? 'Apply' : 'Applied';
+    shareApplyButton.title = 'Apply access, WDA Video, and AirPlay settings. Changing access disconnects existing viewers.';
+  }
+  function refreshShareButton() {
+    shareButton.textContent = sharing ? 'Stop sharing' : 'Share IP';
+    shareButton.title = sharing ? 'Stop sharing and revoke access' : 'Share this viewer on your local network';
+    shareButton.setAttribute('aria-pressed', String(sharing));
+    const host = shareUrl ? new URL(shareUrl).host : '';
+    shareAddress.textContent = host ? 'Sharing: ' + host : '';
+    shareAddress.classList.toggle('visible', !!host && sharing && !sharedViewer);
+  }
+  function showShareDialog(url) {
+    const address = new URL(url).origin;
+    shareDialogAddress.textContent = address;
+    shareLinkInput.value = url;
+    const publicAccess = sharingPublic;
+    shareDialogAirplayName.textContent = 'AirPlay receiver name: ' + (shareAirplayName || 'iDevice iPhone');
+    shareDialogDescription.textContent = publicAccess
+      ? 'Public access is enabled. Anyone who can reach this IP and port can control this device while sharing is on.'
+      : 'Use this IP address and port on another device:';
+    shareLinkLabel.textContent = publicAccess
+      ? 'Public access link (no token)'
+      : 'Access link (includes the temporary access token)';
+    shareDialogPublicLabel.classList.toggle('public-on', shareDialogPublicInput.checked);
+    refreshShareApplyButton();
+    shareCopyStatus.textContent = '';
+    if (sharePopup && !sharePopup.closed) {
+      if (!shareDialog.open) shareDialog.showModal();
+      sharePopup.focus();
+    } else if (!sharedViewer && !shareDialog.open) {
+      shareDialog.showModal();
+    }
+  }
+  refreshShareButton();
+  async function toggleLanShare() {
+    let openedSharePopup = false;
+    if (!sharing && compactPref()) {
+      const popupResult = openSharePopup();
+      if (popupResult !== true) {
+        toast(popupResult === null
+          ? 'Allow pop-up windows to open the sharing information'
+          : 'Could not initialize the sharing information window');
+        return;
+      }
+      openedSharePopup = true;
+    }
+    try {
+      const response = await fetch(shareEndpoint(), {
+        method: 'POST',
+        body: JSON.stringify({
+          enabled: !sharing,
+          allow_public: shareDialogPublicInput.checked,
+          allow_wda_video: shareDialogWdaInput.checked,
+          allow_h264: shareDialogAirplayInput.checked,
+        }),
+      });
+      const state = await response.json();
+      if (!response.ok) throw new Error(state.error || 'The sharing request failed.');
+      sharing = !!state.enabled;
+      sharingPublic = !!state.public;
+      sharingWdaVideo = !!state.wda_video;
+      sharingAirplay = !!state.airplay;
+      shareAirplayName = typeof state.airplay_name === 'string' ? state.airplay_name : 'iDevice iPhone';
+      if (sharing) {
+        shareDialogPublicInput.checked = sharingPublic;
+        shareDialogPublicLabel.classList.toggle('public-on', sharingPublic);
+        shareDialogWdaInput.checked = sharingWdaVideo;
+        shareDialogWdaLabel.classList.toggle('wda-on', sharingWdaVideo);
+        shareDialogAirplayInput.checked = sharingAirplay;
+        shareDialogAirplayLabel.classList.toggle('airplay-on', sharingAirplay);
+      } else {
+        shareDialogPublicInput.checked = false;
+        shareDialogWdaInput.checked = false;
+        shareDialogAirplayInput.checked = false;
+      }
+      shareUrl = sharing && typeof state.url === 'string' ? state.url : '';
+      refreshShareButton();
+      refreshShareApplyButton();
+      refreshLabels();
+      if (sharing && shareUrl) {
+        let copied = false;
+        try { await navigator.clipboard.writeText(shareUrl); copied = true; } catch (e) {}
+        showShareDialog(shareUrl);
+        shareCopyStatus.textContent = copied
+          ? 'Access link copied. Accept the self-signed HTTPS warning on the other device.'
+          : 'Use Copy link below, then accept the self-signed HTTPS warning on the other device.';
+      } else {
+        toast(sharing ? 'LAN sharing started, but no access link was returned.' : 'LAN sharing stopped.');
+      }
+    } catch (e) {
+      if (openedSharePopup && sharePopup) restoreSharePopup(true);
+      toast('Could not change LAN sharing: ' + (e.message || e));
+    }
+  }
+  async function applyShareAccessMode() {
+    if (!sharing || shareApplyButton.disabled) return;
+    const accessChanged = shareDialogPublicInput.checked !== sharingPublic;
+    const wdaChanged = shareDialogWdaInput.checked !== sharingWdaVideo;
+    const airplayChanged = shareDialogAirplayInput.checked !== sharingAirplay;
+    shareApplyButton.disabled = true;
+    try {
+      const response = await fetch(shareEndpoint(), {
+        method: 'POST',
+        body: JSON.stringify({
+          enabled: true,
+          allow_public: shareDialogPublicInput.checked,
+          allow_wda_video: shareDialogWdaInput.checked,
+          allow_h264: shareDialogAirplayInput.checked,
+        }),
+      });
+      const state = await response.json();
+      if (!response.ok) throw new Error(state.error || 'The access setting could not be applied.');
+      sharing = !!state.enabled;
+      sharingPublic = !!state.public;
+      sharingWdaVideo = !!state.wda_video;
+      sharingAirplay = !!state.airplay;
+      shareAirplayName = typeof state.airplay_name === 'string' ? state.airplay_name : 'iDevice iPhone';
+      shareDialogPublicInput.checked = sharingPublic;
+      shareDialogPublicLabel.classList.toggle('public-on', sharingPublic);
+      shareDialogWdaInput.checked = sharingWdaVideo;
+      shareDialogWdaLabel.classList.toggle('wda-on', sharingWdaVideo);
+      shareDialogAirplayInput.checked = sharingAirplay;
+      shareDialogAirplayLabel.classList.toggle('airplay-on', sharingAirplay);
+      shareUrl = sharing && typeof state.url === 'string' ? state.url : '';
+      refreshShareButton();
+      refreshShareApplyButton();
+      refreshLabels();
+      showShareDialog(shareUrl);
+      const airplayNote = airplayChanged
+        ? sharingAirplay
+          ? `AirPlay receiver ${shareAirplayName} is on. Browsers without HEVC will use its H.264 feed after an iPhone connects.`
+          : 'AirPlay receiver is off. Browsers will use the normal HEVC stream.'
+        : '';
+      const wdaNote = wdaChanged
+        ? sharingWdaVideo
+          ? 'WDA Video support is on. The viewer can use its lower-rate feed only while Automation is already running; this will not start Automation.'
+          : 'WDA Video support is off for shared viewers.'
+        : '';
+      if (accessChanged) {
+        let copied = false;
+        try { await navigator.clipboard.writeText(shareUrl); copied = true; } catch (e) {}
+        shareCopyStatus.textContent = (copied
+          ? 'Access setting applied. Existing viewers were disconnected; the new link was copied.'
+          : 'Access setting applied. Existing viewers were disconnected; use Copy link to share the new link.') +
+          (airplayNote ? ' ' + airplayNote : '') +
+          (wdaNote ? ' ' + wdaNote : '');
+      } else if (airplayNote || wdaNote) {
+        shareCopyStatus.textContent = [airplayNote, wdaNote].filter(Boolean).join(' ');
+      }
+    } catch (error) {
+      refreshShareApplyButton();
+      const message = error.message || String(error);
+      shareCopyStatus.textContent = message.includes('UxPlay was not found.')
+        ? 'Could not enable AirPlay: install UxPlay with its GStreamer runtime, add uxplay.exe to PATH or set IDESKTOP_UXPLAY to its full path, then restart iDesktop and retry.'
+        : 'Could not apply sharing settings: ' + message;
+    }
+  }
+  async function refreshShareState() {
+    if (sharedViewer) return;
+    try {
+      const response = await fetch(shareEndpoint(), {cache: 'no-store'});
+      if (!response.ok) return;
+      const state = await response.json();
+      sharing = !!state.enabled;
+      sharingPublic = !!state.public;
+      sharingWdaVideo = !!state.wda_video;
+      sharingAirplay = !!state.airplay;
+      shareAirplayName = typeof state.airplay_name === 'string' ? state.airplay_name : 'iDevice iPhone';
+      if (sharing) {
+        shareDialogPublicInput.checked = sharingPublic;
+        shareDialogPublicLabel.classList.toggle('public-on', sharingPublic);
+        shareDialogWdaInput.checked = sharingWdaVideo;
+        shareDialogWdaLabel.classList.toggle('wda-on', sharingWdaVideo);
+        shareDialogAirplayInput.checked = sharingAirplay;
+        shareDialogAirplayLabel.classList.toggle('airplay-on', sharingAirplay);
+      } else {
+        shareDialogPublicInput.checked = false;
+        shareDialogWdaInput.checked = false;
+        shareDialogAirplayInput.checked = false;
+      }
+      shareUrl = sharing && typeof state.url === 'string' ? state.url : '';
+      refreshShareButton();
+      refreshShareApplyButton();
+      refreshLabels();
+    } catch (e) {}
+  }
+  setTimeout(refreshShareState, 500);
   let auto = {available: false, wanted: false, running: false}, runnerStartedAt = 0;
   async function pollAutomation() {
     const prev = auto;
@@ -1718,6 +2567,13 @@ BODY_INJECT = """
     try {
       const st = await (await fetch(CTL.replace('/automation', '/status'), {cache: 'no-store'})).json();
       streamStalled = !!st.stalled; callBlocked = !!st.call_blocked;
+      if (basicOn && !basicIsAirplay && !basicStarting && Date.now() - basicSrcAt > 8000 &&
+          typeof st.wda_mjpeg_age === 'number' && st.wda_mjpeg_age > 8) {
+        basicFrameAvailable = false;
+        basic.removeAttribute('src');
+        showBasic(false);
+        scheduleBasicRetry();
+      }
       if (!overlayText) return;
       if (st.call_blocked) {
         overlayText.textContent = 'Paused by iOS during your call - HD comes back by itself after it ends.';
@@ -1734,7 +2590,7 @@ BODY_INJECT = """
   // now and then whether HD is available again and, if so, reload once to start the viewer fresh.
   const loadedAt = Date.now();
   setInterval(async () => {
-    if (everDrew || disconnected || Date.now() - loadedAt < 15000) return;
+    if (everDrew || disconnected || !receiverSupportsHevc || Date.now() - loadedAt < 15000) return;
     let last = 0;
     try { last = +sessionStorage.getItem('ext-boot-reload') || 0; } catch (e) {}
     if (Date.now() - last < 20000) return;                         // never loop
@@ -1750,24 +2606,65 @@ BODY_INJECT = """
   // Lite mode: when HD video stops (iOS sends none during calls) and Automation is on,
   // show WebDriverAgent's MJPEG screen feed in the phone's screen instead of "Stream offline";
   // touch keeps going through the same HID path. Back to HD as soon as frames return.
-  const MJPEG = 'http://127.0.0.1:__MJPEG_PORT__/';
+  const MJPEG = sharedViewer ? '/__idesktop/mjpeg/' : 'http://127.0.0.1:__MJPEG_PORT__/';
   const basic = document.createElement('img');
   basic.id = 'ext-basic'; basic.alt = '';
   basic.style.cssText = 'position:fixed;display:none;object-fit:fill;pointer-events:none;z-index:15;background:#000';
   document.body.appendChild(basic);
-  let basicOn = false, streamStalled = false, callBlocked = false, basicSrcAt = 0;
-  window.__extKeymapPreviewSource = () => basicOn && basic.naturalWidth ? basic : canvas;
+  let basicOn = false, basicIsAirplay = false, streamStalled = false, callBlocked = false, basicSrcAt = 0;
+  let basicRequestId = 0, basicStarting = false, basicFrameAvailable = false;
+  let basicRetryDelay = 1000, basicRetryTimer = 0;
+  window.__extKeymapPreviewSource = () => basicOn && basicFrameAvailable ? basic : canvas;
   // Reveal the basic feed only once its first picture has arrived (else it's just a black box);
   // until then the "paused during your call" message stays visible.
   const showBasic = (on) => { basic.style.visibility = on ? 'visible' : 'hidden';
-                              document.body.classList.toggle('ext-basic-on', on); };
-  basic.addEventListener('load', () => { if (basicOn) showBasic(true); });
-  basic.addEventListener('error', () => showBasic(false));
-  function startBasicFeed() {
-    // WebDriverAgent needs a few seconds after (re)starting before its feed answers.
+                              document.body.classList.toggle('ext-basic-on', on);
+                              const pipBody = sharedPipWindow && !sharedPipWindow.closed
+                                ? sharedPipWindow.document.body : null;
+                              if (pipBody) pipBody.classList.toggle('ext-basic-on', on); };
+  basic.addEventListener('load', () => {
+    if (!basicOn) return;
+    basicStarting = false; basicFrameAvailable = true; basicRetryDelay = 1000;
+    showBasic(true);
+  });
+  function scheduleBasicRetry() {
+    if (!basicOn || basicRetryTimer) return;
+    const delay = basicRetryDelay;
+    basicRetryDelay = Math.min(8000, basicRetryDelay * 2);
+    basicRetryTimer = setTimeout(() => {
+      basicRetryTimer = 0;
+      if (basicOn) startBasicFeed(basicIsAirplay);
+    }, delay);
+  }
+  basic.addEventListener('error', () => {
+    basicStarting = false; basicFrameAvailable = false;
+    basic.removeAttribute('src');
+    showBasic(false);
+    scheduleBasicRetry();
+  });
+  async function startBasicFeed(useAirplay = false) {
+    if (basicRetryTimer) { clearTimeout(basicRetryTimer); basicRetryTimer = 0; }
+    const requestId = ++basicRequestId;
     basicSrcAt = Date.now();
-    fetch(EXT + '/mjpeg', {method: 'POST', body: '{}'}).catch(() => {});
-    basic.src = MJPEG + '?t=' + basicSrcAt;
+    basicIsAirplay = useAirplay;
+    basicStarting = true; basicFrameAvailable = false;
+    if (useAirplay) {
+      basic.src = AIRPLAY + '/mjpeg?t=' + basicSrcAt;
+      basicStarting = false;
+      return;
+    }
+    try {
+      const response = await fetch(EXT + '/mjpeg', {method: 'POST', body: '{}'});
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      if (!basicOn || requestId !== basicRequestId) return;
+      basicStarting = false;
+      basic.src = MJPEG + '?t=' + basicSrcAt;
+    } catch (error) {
+      if (!basicOn || requestId !== basicRequestId) return;
+      basicStarting = false;
+      report('WDA MJPEG setup failed: ' + (error.message || error));
+      scheduleBasicRetry();
+    }
   }
   // Re-place every overlay on the phone's screen (Lite mode picture, paused, disconnected).
   // Called by the floating layout on every change, so they follow a drag frame by frame.
@@ -1785,30 +2682,74 @@ BODY_INJECT = """
   }
   setInterval(() => {
     const quiet = Date.now() - lastDrawAt;
+    const useAirplayForThisBrowser = hevcSupportChecked && !receiverSupportsHevc && airplayReceiverEnabled;
+    const needsWdaForAirplayFallback = useAirplayForThisBrowser && !airplayHasFrame;
+    const sharedWdaVideoAllowed = !sharedViewer || auto.share_wda_video;
+    const useWdaForAirplayFallback =
+      needsWdaForAirplayFallback && auto.running && sharedWdaVideoAllowed;
+    if (useAirplayForThisBrowser && airplayHasFrame) {
+      if (!basicOn || !basicIsAirplay) {
+        basicOn = true;
+        basic.style.display = 'block'; showBasic(false);
+        startBasicFeed(true);
+      }
+    } else if (basicOn && basicIsAirplay &&
+               (!useAirplayForThisBrowser || !airplayHasFrame)) {
+      basicOn = false; basicRequestId++; basicFrameAvailable = false;
+      basic.removeAttribute('src');
+      basic.style.display = 'none'; showBasic(false);
+    }
+    if (useWdaForAirplayFallback && !basicOn && document.visibilityState === 'visible') {
+      basicOn = true;
+      basic.style.display = 'block'; showBasic(false);
+      startBasicFeed();
+      toast('AirPlay has no picture - using the lower-rate Automation feed');
+    }
     // A still screen also sends no frames; only fall back when the server saw a real stall/call.
-    if (!basicOn && quiet > 3000 && streamStalled && auto.running && document.visibilityState === 'visible') {
+    if (!airplayReceiverEnabled && !basicOn && quiet > 3000 && streamStalled && auto.running &&
+        sharedWdaVideoAllowed &&
+        document.visibilityState === 'visible') {
       basicOn = true;
       basic.style.display = 'block'; showBasic(false);
       startBasicFeed();
       toast('HD paused by iOS during the call - Lite mode: still live and controllable, at a lower frame rate');
-    } else if (basicOn && (quiet < 1500 || !auto.running || !streamStalled)) {
-      basicOn = false;
+    } else if (basicOn && !basicIsAirplay && (!auto.running ||
+               (!needsWdaForAirplayFallback && (quiet < 1500 || !streamStalled)))) {
+      basicOn = false; basicRequestId++; basicFrameAvailable = false;
+      if (basicRetryTimer) { clearTimeout(basicRetryTimer); basicRetryTimer = 0; }
       basic.removeAttribute('src');               // closes the MJPEG connection
       basic.style.display = 'none'; showBasic(false);
     }
     if (basicOn) {
       placeBasic();
       // Chromium doesn't reliably fire 'load' for an MJPEG stream; a decoded picture has a size.
-      if (basic.naturalWidth > 0) showBasic(true);
-      else if (Date.now() - basicSrcAt > 3000) startBasicFeed();   // not answering yet: retry
+      if (basic.naturalWidth > 0) {
+        basicFrameAvailable = true; basicStarting = false; basicRetryDelay = 1000;
+        showBasic(true);
+      } else if (!basicStarting && !basicRetryTimer && Date.now() - basicSrcAt > 8000) {
+        startBasicFeed(basicIsAirplay);
+      }
     }
     if (disconnected) placeDisc();   // follows the phone when it's dragged
-    const basicShowing = basicOn && basic.style.visibility === 'visible';
-    const showPaused = !disconnected && streamStalled && quiet > 3000 && !basicShowing;
+    const basicShowing = basicOn && basicFrameAvailable && basic.style.visibility === 'visible';
+    const showPaused = !disconnected && (
+      (useAirplayForThisBrowser && !airplayHasFrame && !basicShowing) ||
+      (streamStalled && quiet > 3000 && !basicShowing)
+    );
     if (showPaused) {
-      paused.textContent = callBlocked
+      paused.textContent = useAirplayForThisBrowser && !airplayHasFrame
+        ? useWdaForAirplayFallback
+          ? 'AirPlay has no picture. Starting the lower-rate Automation feed…'
+          : 'Waiting for AirPlay. Select this PC from Screen Mirroring on your iPhone.' +
+           (sharedViewer && auto.running && !auto.share_wda_video
+             ? ' Enable WDA Video support in the host Share IP settings for a lower-rate fallback.'
+             : auto.available && !auto.running
+               ? ' Or turn on Automation in the controls for a lower-rate fallback.' : '')
+        : callBlocked
         ? 'Paused by iOS during your call. HD comes back by itself after it ends.' +
-          (auto.available && !auto.running ? ' Turn on Automation (in the controls) to keep using it in Lite mode meanwhile.' :
+          (sharedViewer && auto.running && !auto.share_wda_video
+           ? ' Enable WDA Video support in the host Share IP settings for a lower-rate feed.' :
+           auto.available && !auto.running ? ' Turn on Automation (in the controls) to keep using it in Lite mode meanwhile.' :
            auto.running ? ' Switching to Lite mode…' : '')
         : 'Reconnecting to the screen…';
     }
@@ -2018,7 +2959,7 @@ BODY_INJECT = """
     zout: 'Two-finger zoom out (or Ctrl + mouse wheel). Needs Automation',
     shot: 'Save a full-resolution screenshot to Downloads (Ctrl+P)',
     desk: 'Extra-small text on the phone: denser, iPad-like layouts. Click again to restore your text size',
-    sound: "Play the phone's sound through this PC (on/off). Turning it on also sets the iPhone volume to 0%; iOS may mute the mirrored audio too",
+    sound: "Play the phone's sound through this PC (on/off). Uses AirPlay audio while AirPlay is connected. Turning it on also sets the iPhone volume to 0%; iOS may mute the mirrored audio too",
     pc: 'Set the iPhone volume to 0%. iOS may also mute the audio mirrored to this PC ' +
         '(done automatically whenever PC sound is turned on)',
     notch: notchTip(),
@@ -2029,27 +2970,31 @@ BODY_INJECT = """
     scroll: 'How far one mouse-wheel notch scrolls the phone: click to cycle Slowest / Slow / Normal / Fast / Fastest',
     refresh: 'Reload the viewer and reconnect the picture - if it ever looks frozen (also F5)',
     layout: 'Switch to the normal window with toolbar, accessibility and clipboard panels',
+    share: 'Share interactive viewer access over HTTPS on your local network. Stop sharing to revoke the link.',
     dim: 'Turn the screen of the phone itself down to minimum brightness - the mirror here stays bright. ' +
          'For near-black, also set Settings > Accessibility > Display & Text Size > Reduce White Point',
     unplug: 'Stop mirroring and release the phone (the "Automation Running" notice goes away too). ' +
             'The phone stays on your desktop with a Reconnect button',
     min: 'Minimize iDesktop', close: 'Close iDesktop',
   };
-  groups.forEach((g, gi) => g.forEach(([icon, label, fn, cls], i) => {
-    const el = document.createElement('div'); el.className = 'ext-pill' + (cls ? ' ' + cls : '');
-    if (TIPS[icon]) el.title = TIPS[icon];
-    el.innerHTML = svg(icon) + '<span></span>';
-    el.addEventListener('click', (e) => {
-      e.stopPropagation();
-      if (NEEDS_AUTO.has(icon) && !auto.running) {
-        toast(auto.available ? 'Needs Automation - turn on "Automation" in this menu first'
-                             : 'Needs the optional WebDriverAgent extra (see the README)');
-        return;
-      }
-      fn(); setTimeout(refreshLabels, 60);
+  groups.forEach((g, gi) => {
+    const visible = sharedViewer ? g.filter(([icon]) => !['share', 'min', 'close'].includes(icon)) : g;
+    visible.forEach(([icon, label, fn, cls], i) => {
+      const el = document.createElement('div'); el.className = 'ext-pill' + (cls ? ' ' + cls : '');
+      if (TIPS[icon]) el.title = TIPS[icon];
+      el.innerHTML = svg(icon) + '<span></span>';
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (NEEDS_AUTO.has(icon) && !auto.running) {
+          toast(auto.available ? 'Needs Automation - turn on "Automation" in this menu first'
+                               : 'Needs the optional WebDriverAgent extra (see the README)');
+          return;
+        }
+        fn(); setTimeout(refreshLabels, 60);
+      });
+      extCtl.appendChild(el); pills.push({el, label, icon, gap: gi > 0 && i === 0});
     });
-    extCtl.appendChild(el); pills.push({el, label, icon, gap: gi > 0 && i === 0});
-  }));
+  });
   function refreshLabels() {
     for (const p of pills) {
       p.el.querySelector('span').textContent = typeof p.label === 'function' ? p.label() : p.label;
@@ -2062,13 +3007,14 @@ BODY_INJECT = """
       if (p.icon === 'keys') p.el.classList.toggle('on', keymapMode);
       if (p.icon === 'auto') p.el.classList.toggle('on', auto.wanted);
       if (p.icon === 'dim') p.el.classList.toggle('on', dimmed);
+      if (p.icon === 'share') p.el.classList.toggle('on', sharing);
       p.el.classList.toggle('needs-auto', NEEDS_AUTO.has(p.icon) && !auto.running);
     }
   }
   const fab = document.createElement('div'); fab.className = 'ext-fab'; fab.title = 'Controls (Ctrl+M)';
   fab.innerHTML = svg('more'); extCtl.appendChild(fab);
   const pinFab = document.createElement('div'); pinFab.className = 'ext-fab';
-  extCtl.appendChild(pinFab);
+  if (!sharedViewer) extCtl.appendChild(pinFab);
   let pinOn = true, compactOn = false;
   const updatePinButton = () => {
     const enabled = compactOn;
@@ -2098,12 +3044,30 @@ BODY_INJECT = """
   });
   const minFab = document.createElement('div'); minFab.className = 'ext-fab';
   minFab.title = 'Minimize iDesktop'; minFab.setAttribute('aria-label', minFab.title);
-  minFab.innerHTML = svg('min'); extCtl.appendChild(minFab);
+  minFab.innerHTML = svg('min');
+  if (!sharedViewer) extCtl.appendChild(minFab);
   minFab.addEventListener('click', (e) => { e.stopPropagation(); winCmd('min'); });
   fab.addEventListener('click', (e) => { e.stopPropagation(); setMenu(!menuOpen); });
-  { const b = document.createElement('button'); b.className = 'btn'; b.textContent = 'Floating Phone'; b.id = 'ext-to-compact';
-    b.title = 'Just the phone, floating on the desktop (Ctrl+M for controls)';
-    b.addEventListener('click', () => { store('ext-compact', '1'); window.fitCanvasToViewport(); }); row.appendChild(b); }
+  { const b = document.createElement('button'); b.className = 'btn'; b.id = 'ext-to-compact';
+    if (sharedViewer) {
+      sharedPipButton = b; b.textContent = 'Floating Phone';
+      const canPip = isMobileBrowser()
+        ? supportsCanvasPictureInPicture()
+        : !!window.documentPictureInPicture?.requestWindow ||
+          typeof window.open === 'function' || supportsCanvasPictureInPicture();
+      b.title = canPip
+        ? 'Open the mirror and phone tools in a floating window'
+        : 'Picture in Picture is not supported by this browser';
+      b.disabled = !canPip;
+      b.addEventListener('click', toggleSharedPictureInPicture);
+      row.prepend(b);
+    } else {
+      b.textContent = 'Floating Phone';
+      b.title = 'Just the phone, floating on the desktop (Ctrl+M for controls)';
+      b.addEventListener('click', () => { store('ext-compact', '1'); window.fitCanvasToViewport(); });
+      row.appendChild(b);
+    }
+  }
   notchButton = document.createElement('button');
   notchButton.className = 'btn';
   notchButton.addEventListener('click', toggleProNotch);
@@ -2112,7 +3076,8 @@ BODY_INJECT = """
 
   let menuOpen = false;
   function setMenu(on) {
-    menuOpen = on; fab.innerHTML = svg(on ? 'close' : 'more'); refreshLabels(); window.fitCanvasToViewport();
+    menuOpen = on; fab.innerHTML = svg(on ? 'close' : 'more');
+    refreshLabels(); window.fitCanvasToViewport();
   }
   function resizeL(f) {
     const cur = parseFloat(stored('ext-L')) || Math.min(screen.availHeight * 0.9, 1000);
@@ -2121,6 +3086,7 @@ BODY_INJECT = """
   }
   let layoutBusy = false, layoutNext = null, layoutSent = '', layoutWanted = '';
   async function postLayout(spec) {
+    if (sharedViewer) return;
     const s = JSON.stringify(spec); layoutWanted = s;
     if (s === layoutSent && !layoutNext) return;
     layoutNext = s;

@@ -1,6 +1,6 @@
 [project]
 name = "idesktop"
-version = "0.1.16"
+version = "0.1.17"
 description = "Mirror and control an iPhone from Windows or Linux over USB or Wi-Fi."
 readme = "README.md"
 license = "GPL-3.0-or-later"

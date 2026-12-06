@@ -11,14 +11,29 @@ Usage: python -m idesktop.native --port 8080 [--wda-port 8100] -- <pymobiledevic
 from __future__ import annotations
 
 import argparse
+from collections.abc import Callable
+import http.client
+import hmac
+import ipaddress
 import json
 import logging
+import re
+import secrets
+import socket
+import ssl
 import sys
 import threading
 import time
+from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, unquote, urlsplit
+
+from .airplay import AirPlayReceiver
 
 log = logging.getLogger("idesktop.native")
+LAN_SHARE_PORT = 67 if sys.platform == "win32" else 6700
+LAN_SHARE_COOKIE = "idesktop_share"
+LAN_SHARE_MAX_BODY = 32 * 1024 * 1024
 
 
 # ---------------------------------------------------------------------------- audio
@@ -108,11 +123,18 @@ class _Automation:
 
     @classmethod
     async def stop_then_exit(cls, code: int) -> None:
-        """End the WDA runner properly, then exit. A plain process exit leaves the runner going on
-        the phone (and "Automation Running" on screen): iOS never hears the session end. The
-        saved on/off choice is kept, so Automation comes back on the next start."""
+        """Stop AirPlay and end the WDA runner before exiting.
+
+        This uses os._exit after ending the runner, so normal atexit handlers won't run.
+        """
         import asyncio
         import os
+        receiver = AIRPLAY_RECEIVER
+        if receiver is not None:
+            try:
+                receiver.close()
+            except Exception:
+                log.exception("Could not stop the AirPlay receiver before exiting")
         task = cls.run_task
         if task is not None and not task.done():
             log.info("stopping WebDriverAgent before exiting")
@@ -152,7 +174,10 @@ class _Automation:
 
     @classmethod
     def state(cls) -> dict:
-        return {"available": cls.available, "wanted": cls.wanted, "running": cls.running}
+        state = {"available": cls.available, "wanted": cls.wanted, "running": cls.running}
+        if SHARE_MANAGER is not None:
+            state["share_wda_video"] = bool(SHARE_MANAGER.state()["wda_video"])
+        return state
 
 
 async def _keep_wda_running(server, bundle: str) -> None:
@@ -230,6 +255,564 @@ async def _audio_watchdog(server) -> None:
         last, quiet_since = -1, None
 
 
+def _share_target(path: str, ports: dict[str, int]) -> tuple[int, str]:
+    """Resolve only the viewer's known local services; never accept an upstream host from a client."""
+    split = urlsplit(path)
+    if unquote(split.path) != split.path:
+        raise ValueError("Encoded paths are not supported.")
+    for prefix, service in (
+        ("/__idesktop/ext", "ext"),
+        ("/__idesktop/ctl", "ctl"),
+        ("/__idesktop/mjpeg", "mjpeg"),
+        ("/__idesktop/airplay", "airplay"),
+    ):
+        if split.path == prefix or split.path.startswith(prefix + "/"):
+            remainder = split.path[len(prefix):] or "/"
+            segments = remainder.strip("/").split("/")
+            if service == "ext" and segments[0] == "window":
+                raise PermissionError("Host window controls are unavailable from a shared viewer.")
+            if service == "ctl" and remainder in ("/share", "/shutdown"):
+                raise PermissionError("Host sharing controls are unavailable from a shared viewer.")
+            upstream_path = remainder + (("?" + split.query) if split.query else "")
+            return ports[service], upstream_path
+    if split.path.startswith("/__idesktop/"):
+        raise FileNotFoundError("Unknown shared-viewer service path.")
+    viewer_path = split.path or "/"
+    return ports["viewer"], viewer_path + (("?" + split.query) if split.query else "")
+
+
+def _rewrite_shared_html(body: bytes, ports: dict[str, int]) -> bytes:
+    for service in ("ext", "ctl", "mjpeg", "airplay"):
+        old = re.escape(f"http://127.0.0.1:{ports[service]}".encode())
+        body = re.sub(old + rb"(?=[/?#'\"\s);]|$)", f"/__idesktop/{service}".encode(), body)
+    marker = b"</head>"
+    if marker in body:
+        body = body.replace(marker, b'<meta name="idesktop-shared-viewer" content="true">' + marker, 1)
+    return body
+
+
+_IOS_12_USER_AGENT = re.compile(r"\b(?:iPhone|iPad|iPod)\b.*?\bOS 12(?:[_\d]+)*\b", re.IGNORECASE)
+
+
+def _uses_ios12_legacy_viewer(user_agent: str) -> bool:
+    return bool(_IOS_12_USER_AGENT.search(user_agent))
+
+
+def _legacy_shared_viewer_html() -> bytes:
+    return b"""<!doctype html>
+<html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="idesktop-shared-viewer" content="true">
+<title>iDesktop legacy viewer</title>
+<style>
+html,body{height:100%;margin:0;background:#090b10;color:#f4f6fb;font:16px -apple-system,BlinkMacSystemFont,sans-serif}
+body{display:flex;flex-direction:column;overflow:hidden}
+header{padding:10px 14px;background:#151923}
+h1{font-size:17px;margin:0 0 4px}
+#status{font-size:13px;color:#b8c2d2;margin:0}
+#stage{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;background:#000}
+#screen{display:block;max-width:100%;max-height:100%;width:auto;height:auto;touch-action:none}
+</style></head>
+<body><header><h1>iDesktop - low-bandwidth viewer</h1>
+<p id="status">Starting the compatible screen feed...</p></header>
+<main id="stage"><img id="screen" alt="iPhone screen"></main>
+<script>
+(function(){
+  var status=document.getElementById('status');
+  var screen=document.getElementById('screen');
+  var queue=[],sending=false,active=false,last={x:0,y:0},lastMove=0;
+  function show(message){status.textContent=message;}
+  function processQueue(){
+    if(sending||!queue.length)return;
+    sending=true;
+    var point=queue.shift(),request=new XMLHttpRequest();
+    request.open('POST','/touch',true);
+    request.setRequestHeader('Content-Type','application/json');
+    request.onreadystatechange=function(){
+      if(request.readyState!==4)return;
+      sending=false;
+      if(request.status&&request.status!==200)show('Touch control failed ('+request.status+').');
+      processQueue();
+    };
+    request.onerror=function(){sending=false;show('Touch control disconnected.');processQueue();};
+    request.send(JSON.stringify(point));
+  }
+  function sendTouch(type,point){
+    var value={type:type,x:point.x,y:point.y};
+    if(type==='contact'&&queue.length&&queue[queue.length-1].type==='contact')
+      queue[queue.length-1]=value;
+    else queue.push(value);
+    processQueue();
+  }
+  function coordinates(touch){
+    var rect=screen.getBoundingClientRect();
+    if(!rect.width||!rect.height)return last;
+    return {
+      x:Math.max(0,Math.min(65535,Math.round((touch.clientX-rect.left)/rect.width*65535))),
+      y:Math.max(0,Math.min(65535,Math.round((touch.clientY-rect.top)/rect.height*65535)))
+    };
+  }
+  function release(touch){
+    if(!active)return;
+    if(touch)last=coordinates(touch);
+    active=false;
+    sendTouch('release',last);
+  }
+  screen.addEventListener('touchstart',function(event){
+    event.preventDefault();
+    if(event.touches.length!==1){release(event.changedTouches[0]);return;}
+    active=true;last=coordinates(event.changedTouches[0]);lastMove=0;
+    sendTouch('contact',last);
+  },false);
+  screen.addEventListener('touchmove',function(event){
+    if(!active)return;
+    event.preventDefault();
+    if(event.touches.length!==1){release(event.changedTouches[0]);return;}
+    var now=Date.now();
+    if(now-lastMove<45)return;
+    lastMove=now;last=coordinates(event.changedTouches[0]);sendTouch('contact',last);
+  },false);
+  screen.addEventListener('touchend',function(event){event.preventDefault();release(event.changedTouches[0]);},false);
+  screen.addEventListener('touchcancel',function(event){release(event.changedTouches[0]);},false);
+  window.addEventListener('blur',function(){release(null);},false);
+  screen.onload=function(){show('Connected. Tap or drag on the screen to control the iPhone.');};
+  screen.onerror=function(){show('The compatible screen feed stopped. Reload this page to retry.');};
+  var request=new XMLHttpRequest();
+  request.open('POST','/__idesktop/ext/mjpeg',true);
+  request.setRequestHeader('Content-Type','application/json');
+  request.onreadystatechange=function(){
+    if(request.readyState!==4)return;
+    if(request.status!==200){
+      show(request.status===503?'WebDriverAgent is unavailable; the compatible screen feed cannot start.':
+        request.status===403?'Enable WDA Video support in the host Share IP settings to use this feed.':
+        'Could not start the compatible screen feed ('+request.status+').');
+      return;
+    }
+    screen.src='/__idesktop/mjpeg/?legacy='+Date.now();
+  };
+  request.onerror=function(){show('Could not reach iDesktop to start the screen feed.');};
+  request.send('{}');
+})();
+</script></body></html>"""
+
+
+def _local_ipv4() -> str:
+    candidates: list[str] = []
+    probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        probe.connect(("8.8.8.8", 80))
+        candidates.append(probe.getsockname()[0])
+    except OSError:
+        pass
+    finally:
+        probe.close()
+    try:
+        candidates.extend(
+            result[4][0] for result in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)
+        )
+    except OSError:
+        pass
+    addresses = list(dict.fromkeys(candidates))
+    for prefer_private in (True, False):
+        for value in addresses:
+            address = ipaddress.IPv4Address(value)
+            if address.is_loopback or address.is_link_local:
+                continue
+            if address.is_private == prefer_private:
+                return str(address)
+    raise RuntimeError("No active IPv4 network address was found. Connect this PC to a local network and try again.")
+
+
+class LanShareManager:
+    def __init__(
+        self,
+        ports: dict[str, int],
+        ssl_context_factory: Callable[[], ssl.SSLContext],
+        port: int = LAN_SHARE_PORT,
+        airplay: AirPlayReceiver | None = None,
+    ) -> None:
+        self.ports = ports
+        self.ssl_context_factory = ssl_context_factory
+        self.port = port
+        self.airplay = airplay
+        self._lock = threading.Lock()
+        self._server: ThreadingHTTPServer | None = None
+        self._thread: threading.Thread | None = None
+        self._token: str | None = None
+        self._allow_public = False
+        self._wda_video = False
+        self._url: str | None = None
+        self._client_sockets: set[socket.socket] = set()
+        self._upstream_connections: set[http.client.HTTPConnection] = set()
+
+    def state(self) -> dict[str, str | bool | None]:
+        with self._lock:
+            state: dict[str, str | bool | None] = {
+                "enabled": self._server is not None,
+                "public": self._server is not None and self._allow_public,
+                "wda_video": self._server is not None and self._wda_video,
+                "url": self._url,
+                "airplay": bool(self.airplay and self.airplay.state()["enabled"]),
+            }
+            if self.airplay:
+                state["airplay_name"] = self.airplay.airplay_name
+            return state
+
+    def accepts(self, token: str | None) -> bool:
+        with self._lock:
+            active = self._token
+            return bool(active and token and hmac.compare_digest(active, token))
+
+    def allows_public_access(self) -> bool:
+        with self._lock:
+            return self._server is not None and self._allow_public
+
+    def register_client(self, connection: socket.socket) -> bool:
+        with self._lock:
+            if self._server is None or (self._token is None and not self._allow_public):
+                return False
+            self._client_sockets.add(connection)
+            return True
+
+    def unregister_client(self, connection: socket.socket) -> None:
+        with self._lock:
+            self._client_sockets.discard(connection)
+
+    def register_upstream(self, connection: http.client.HTTPConnection) -> bool:
+        with self._lock:
+            if self._server is None or (self._token is None and not self._allow_public):
+                return False
+            self._upstream_connections.add(connection)
+            return True
+
+    def unregister_upstream(self, connection: http.client.HTTPConnection) -> None:
+        with self._lock:
+            self._upstream_connections.discard(connection)
+
+    def start(self, allow_public: bool = False, allow_wda_video: bool = False) -> str:
+        with self._lock:
+            if self._server is not None:
+                if self._url is None:
+                    raise RuntimeError("LAN sharing is active without a share URL.")
+                return self._url
+            ip = _local_ipv4()
+            token = None if allow_public else secrets.token_urlsafe(32)
+            server = None
+            try:
+                context = self.ssl_context_factory()
+                server = _LanShareHTTPServer(self, self.port)
+                self.port = server.server_address[1]
+                server.socket = context.wrap_socket(server.socket, server_side=True)
+                thread = threading.Thread(target=server.serve_forever, name="idesktop-lan-share", daemon=True)
+                self._server = server
+                self._thread = thread
+                self._token = token
+                self._allow_public = allow_public
+                self._wda_video = allow_wda_video
+                thread.start()
+                self._url = f"https://{ip}:{self.port}/" + (f"?token={token}" if token else "")
+                log.info("LAN browser sharing started on https://%s:%d", ip, self.port)
+                return self._url
+            except OSError as e:
+                self._server = None
+                self._thread = None
+                self._token = None
+                self._allow_public = False
+                self._wda_video = False
+                self._url = None
+                if server is not None:
+                    server.server_close()
+                log.warning("LAN share could not bind TCP port %d: %s", self.port, e)
+                raise RuntimeError(f"TCP port {self.port} is unavailable or reserved: {e}") from e
+            except Exception:
+                self._server = None
+                self._thread = None
+                self._token = None
+                self._allow_public = False
+                self._wda_video = False
+                self._url = None
+                if server is not None:
+                    server.server_close()
+                raise
+
+    def set_public_access(self, allow_public: bool) -> str:
+        with self._lock:
+            if self._server is None or self._url is None:
+                raise RuntimeError("LAN sharing is not active.")
+            if self._allow_public == allow_public:
+                return self._url
+            host = urlsplit(self._url).hostname
+            if not host:
+                raise RuntimeError("LAN sharing has an invalid access URL.")
+            self._token = None if allow_public else secrets.token_urlsafe(32)
+            self._allow_public = allow_public
+            self._url = f"https://{host}:{self.port}/" + (
+                f"?token={self._token}" if self._token else ""
+            )
+            updated_url = self._url
+            client_sockets = tuple(self._client_sockets)
+            upstream_connections = tuple(self._upstream_connections)
+            self._client_sockets.clear()
+            self._upstream_connections.clear()
+        for connection in upstream_connections:
+            upstream_socket = connection.sock
+            if upstream_socket is not None:
+                try:
+                    upstream_socket.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+            connection.close()
+        for connection in client_sockets:
+            try:
+                connection.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+            connection.close()
+        return updated_url
+
+    def set_wda_video_support(self, enabled: bool) -> None:
+        with self._lock:
+            if self._server is None:
+                raise RuntimeError("LAN sharing is not active.")
+            self._wda_video = enabled
+
+    def stop(self) -> None:
+        with self._lock:
+            server, thread = self._server, self._thread
+            client_sockets = tuple(self._client_sockets)
+            upstream_connections = tuple(self._upstream_connections)
+            self._server = None
+            self._thread = None
+            self._token = None
+            self._allow_public = False
+            self._wda_video = False
+            self._url = None
+            self._client_sockets.clear()
+            self._upstream_connections.clear()
+        if server is not None:
+            server.shutdown()
+            server.server_close()
+            if thread is not None and thread is not threading.current_thread():
+                thread.join(timeout=3)
+            log.info("LAN browser sharing stopped")
+        for connection in upstream_connections:
+            upstream_socket = connection.sock
+            if upstream_socket is not None:
+                try:
+                    upstream_socket.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+            connection.close()
+        for connection in client_sockets:
+            try:
+                connection.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+            connection.close()
+        if self.airplay is not None:
+            self.airplay.stop()
+
+
+class _LanShareHTTPServer(ThreadingHTTPServer):
+    daemon_threads = True
+    block_on_close = False
+    allow_reuse_address = True
+
+    def __init__(self, manager: LanShareManager, port: int) -> None:
+        self.manager = manager
+        super().__init__(("0.0.0.0", port), _LanShareRequestHandler)
+
+
+class _LanShareRequestHandler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    server_version = "iDesktopLAN"
+    _hop_headers = {
+        "connection", "keep-alive", "proxy-authenticate", "proxy-authorization",
+        "te", "trailers", "transfer-encoding", "upgrade",
+    }
+
+    @property
+    def manager(self) -> LanShareManager:
+        return self.server.manager
+
+    def log_message(self, fmt: str, *args) -> None:
+        log.info("LAN share %s %s", self.command, urlsplit(self.path).path)
+
+    def setup(self) -> None:
+        super().setup()
+        self._client_registered = self.manager.register_client(self.connection)
+
+    def handle(self) -> None:
+        if self._client_registered:
+            super().handle()
+
+    def finish(self) -> None:
+        try:
+            try:
+                super().finish()
+            except OSError:
+                if self.manager.state()["enabled"]:
+                    raise
+        finally:
+            self.manager.unregister_client(self.connection)
+
+    def _send_json_error(self, code: int, message: str) -> None:
+        body = json.dumps({"error": message}).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Connection", "close")
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+        self.close_connection = True
+
+    def _authorized(self) -> bool:
+        if self.manager.allows_public_access():
+            return True
+        split = urlsplit(self.path)
+        query_token = parse_qs(split.query).get("token", [])
+        if split.path == "/" and query_token and self.manager.accepts(query_token[0]):
+            self.send_response(303)
+            self.send_header(
+                "Set-Cookie",
+                f"{LAN_SHARE_COOKIE}={query_token[0]}; Path=/; Secure; HttpOnly; SameSite=Strict",
+            )
+            self.send_header("Location", "/")
+            self.send_header("Content-Length", "0")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.close_connection = True
+            return False
+        cookies = SimpleCookie()
+        try:
+            cookies.load(self.headers.get("Cookie", ""))
+        except CookieError:
+            self._send_json_error(403, "This LAN share link is invalid or has expired.")
+            return False
+        morsel = cookies.get(LAN_SHARE_COOKIE)
+        if morsel and self.manager.accepts(morsel.value):
+            return True
+        self._send_json_error(403, "This LAN share link is invalid or has expired.")
+        return False
+
+    def _proxy(self) -> None:
+        if not self._authorized():
+            return
+        path = urlsplit(self.path).path
+        is_wda_video_request = (
+            path == "/__idesktop/ext/mjpeg"
+            or path == "/__idesktop/mjpeg"
+            or path.startswith("/__idesktop/mjpeg/")
+        )
+        if is_wda_video_request and not self.manager.state()["wda_video"]:
+            self._send_json_error(403, "WDA Video support is disabled for this share.")
+            return
+        try:
+            target_port, target_path = _share_target(self.path, self.manager.ports)
+        except PermissionError as e:
+            self._send_json_error(403, str(e))
+            return
+        except (FileNotFoundError, ValueError) as e:
+            self._send_json_error(404, str(e))
+            return
+
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            self._send_json_error(400, "Invalid request body length.")
+            return
+        if length < 0:
+            self._send_json_error(400, "Invalid request body length.")
+            return
+        if length > LAN_SHARE_MAX_BODY:
+            self._send_json_error(413, "Request body exceeds the 32 MB limit.")
+            return
+        if self.headers.get("Transfer-Encoding"):
+            self._send_json_error(501, "Chunked request bodies are not supported.")
+            return
+        body = self.rfile.read(length) if length else None
+        if body is not None and len(body) != length:
+            self._send_json_error(400, "Request body ended before its declared length.")
+            return
+
+        headers = {
+            name: value for name, value in self.headers.items()
+            if name.lower() not in self._hop_headers
+            and name.lower() not in ("host", "cookie", "authorization", "origin", "accept-encoding")
+        }
+        connection = http.client.HTTPConnection("127.0.0.1", target_port)
+        if not self.manager.register_upstream(connection):
+            connection.close()
+            return
+        response_started = False
+        try:
+            connection.request(self.command, target_path, body=body, headers=headers)
+            response = connection.getresponse()
+            content_type = response.getheader("Content-Type", "")
+            is_html = (
+                self.command == "GET"
+                and target_port == self.manager.ports["viewer"]
+                and content_type.lower().startswith("text/html")
+            )
+            html_body = response.read() if is_html else None
+            if html_body is not None:
+                if _uses_ios12_legacy_viewer(self.headers.get("User-Agent", "")):
+                    html_body = _legacy_shared_viewer_html()
+                else:
+                    html_body = _rewrite_shared_html(html_body, self.manager.ports)
+
+            self.send_response(response.status, response.reason)
+            for name, value in response.getheaders():
+                lower = name.lower()
+                if lower in self._hop_headers or (is_html and lower == "content-length"):
+                    continue
+                self.send_header(name, value)
+            if html_body is not None:
+                self.send_header("Content-Length", str(len(html_body)))
+            self.send_header("Connection", "close")
+            self.end_headers()
+            response_started = True
+            self.close_connection = True
+            if self.command != "HEAD" and response.status not in (204, 304):
+                if html_body is not None:
+                    self.wfile.write(html_body)
+                else:
+                    # read() waits to fill its request size on live streams; read1 forwards available data.
+                    while chunk := response.read1(8192):
+                        self.wfile.write(chunk)
+                        self.wfile.flush()
+        except (OSError, http.client.HTTPException, ValueError) as e:
+            if self.manager.state()["enabled"]:
+                log.warning("LAN share proxy failed for %s: %s", urlsplit(self.path).path, e)
+            else:
+                log.debug("LAN share request ended during shutdown: %s", e)
+            if not response_started:
+                self._send_json_error(502, "Could not reach the local viewer service.")
+        finally:
+            connection.close()
+            self.manager.unregister_upstream(connection)
+
+    do_GET = _proxy
+    do_HEAD = _proxy
+    do_POST = _proxy
+
+    def do_OPTIONS(self) -> None:
+        if not self._authorized():
+            return
+        self.send_response(204)
+        self.send_header("Allow", "GET, HEAD, POST, OPTIONS")
+        self.send_header("Content-Length", "0")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.close_connection = True
+
+    def do_PUT(self) -> None:
+        self._send_json_error(405, "Method not allowed.")
+
+    do_DELETE = do_PUT
+
+
 async def _control_server(port: int) -> None:
     """Tiny HTTP endpoint for the viewer: GET/POST /automation (CORS, text/plain JSON body)."""
     import asyncio
@@ -254,13 +837,72 @@ async def _control_server(port: int) -> None:
                 log.info("shutdown requested by the launcher")
                 asyncio.get_running_loop().call_later(
                     0.1, lambda: asyncio.ensure_future(_Automation.stop_then_exit(0)))
+            if route == "/share":
+                manager = SHARE_MANAGER
+                try:
+                    if manager is None:
+                        raise RuntimeError("LAN sharing is unavailable.")
+                    if method == "POST":
+                        request = json.loads(body or b"{}")
+                        if not isinstance(request, dict) or not isinstance(request.get("enabled"), bool):
+                            raise ValueError("The enabled field must be true or false.")
+                        allow_public = request.get("allow_public", False)
+                        if not isinstance(allow_public, bool):
+                            raise ValueError("The allow_public field must be true or false.")
+                        allow_h264 = request.get("allow_h264", bool(manager.state()["airplay"]))
+                        if not isinstance(allow_h264, bool):
+                            raise ValueError("The allow_h264 field must be true or false.")
+                        allow_wda_video = request.get("allow_wda_video", bool(manager.state()["wda_video"]))
+                        if not isinstance(allow_wda_video, bool):
+                            raise ValueError("The allow_wda_video field must be true or false.")
+                        if request["enabled"]:
+                            if allow_h264 and manager.airplay is None:
+                                raise RuntimeError("The AirPlay receiver is unavailable.")
+                            airplay_started = bool(allow_h264 and not manager.state()["airplay"])
+                            if airplay_started:
+                                manager.airplay.start()
+                            try:
+                                if manager.state()["enabled"]:
+                                    manager.set_public_access(allow_public)
+                                    manager.set_wda_video_support(allow_wda_video)
+                                else:
+                                    manager.start(
+                                        allow_public=allow_public,
+                                        allow_wda_video=allow_wda_video,
+                                    )
+                            except Exception:
+                                if airplay_started and manager.airplay is not None:
+                                    manager.airplay.stop()
+                                raise
+                            if not allow_h264 and manager.airplay is not None:
+                                manager.airplay.stop()
+                        else:
+                            manager.stop()
+                    elif method != "GET":
+                        raise ValueError("Only GET and POST are supported.")
+                    code = "200 OK"
+                    out = json.dumps(manager.state()).encode()
+                except ValueError as e:
+                    code = "400 Bad Request"
+                    out = json.dumps({"error": str(e)}).encode()
+                except (OSError, RuntimeError) as e:
+                    code = "503 Service Unavailable"
+                    out = json.dumps({"error": str(e)}).encode()
+                writer.write(f"HTTP/1.1 {code}\r\nAccess-Control-Allow-Origin: *\r\nContent-Type: application/json\r\n"
+                             f"Content-Length: {len(out)}\r\nConnection: close\r\n\r\n".encode() + out)
+                await writer.drain()
+                return
             code = "200 OK" if route in ("/automation", "/status", "/disconnect", "/shutdown") else "404 Not Found"
             if route == "/status":
                 # iOS refuses to (re)start the stream during calls; upstream keeps retrying.
                 now = time.time()
                 out = json.dumps({"call_blocked": now - CALL_BLOCKED_AT < 45,
                                   # recent real stall (keyframe didn't help) or call block
-                                  "stalled": now - max(STALLED_AT, CALL_BLOCKED_AT) < 45}).encode()
+                                  "stalled": now - max(STALLED_AT, CALL_BLOCKED_AT) < 45,
+                                  "wda_mjpeg_age": (
+                                      time.monotonic() - WDA_MJPEG_LAST_DATA
+                                      if WDA_MJPEG_LAST_DATA else None
+                                  )}).encode()
             else:
                 out = json.dumps(_Automation.state()).encode()
             writer.write(f"HTTP/1.1 {code}\r\nAccess-Control-Allow-Origin: *\r\nContent-Type: application/json\r\n"
@@ -277,6 +919,8 @@ async def _control_server(port: int) -> None:
 
 
 CTL_PORT = 0   # set in patch_screen_stream; the viewer page gets it via build_html
+SHARE_MANAGER: LanShareManager | None = None
+AIRPLAY_RECEIVER: AirPlayReceiver | None = None
 # Changes every time the stream process starts. It's part of the page, so an open viewer's
 # self-update check sees a "new page" after a reconnect and reloads - its old video connection
 # died with the previous process.
@@ -284,6 +928,7 @@ BOOT_ID = str(int(time.time() * 1000))
 MJPEG_PORT = 0   # local relay to WDA's MJPEG feed (device port 9100)
 CALL_BLOCKED_AT = 0.0
 STALLED_AT = 0.0        # last time a keyframe request failed to revive the video   # last time iOS refused the stream because of a call
+WDA_MJPEG_LAST_DATA = 0.0
 
 
 async def _wda_relay(server, port: int, device_port: int = 8100) -> None:
@@ -293,13 +938,27 @@ async def _wda_relay(server, port: int, device_port: int = 8100) -> None:
     not; and with --userspace the tunnel only exists inside this process, so relay it here."""
     import asyncio
 
-    async def pump(reader, writer) -> None:
+    async def pump(reader, writer, idle_timeout: float | None = None) -> None:
         try:
-            while data := await reader.read(65536):
+            while True:
+                if idle_timeout is None:
+                    data = await reader.read(65536)
+                else:
+                    data = await asyncio.wait_for(reader.read(65536), timeout=idle_timeout)
+                if not data:
+                    break
+                if idle_timeout is not None:
+                    global WDA_MJPEG_LAST_DATA
+                    WDA_MJPEG_LAST_DATA = time.monotonic()
                 writer.write(data)
-                await writer.drain()
-        except Exception:
-            pass
+                if idle_timeout is None:
+                    await writer.drain()
+                else:
+                    await asyncio.wait_for(writer.drain(), timeout=idle_timeout)
+        except asyncio.TimeoutError:
+            log.warning("WDA MJPEG relay idle for %.0f seconds; closing it for retry", idle_timeout)
+        except Exception as e:
+            log.debug("WDA relay connection ended: %s", e)
         finally:
             try:
                 writer.close()
@@ -315,7 +974,16 @@ async def _wda_relay(server, port: int, device_port: int = 8100) -> None:
             log.debug("WDA relay connect failed: %s", e)
             cwriter.close()
             return
-        await asyncio.gather(pump(creader, dwriter), pump(dreader, cwriter))
+        pumps = (
+            asyncio.create_task(pump(creader, dwriter)),
+            asyncio.create_task(pump(dreader, cwriter, 8.0 if device_port == 9100 else None)),
+        )
+        try:
+            await asyncio.wait(pumps, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            for task in pumps:
+                task.cancel()
+            await asyncio.gather(*pumps, return_exceptions=True)
 
     srv = await asyncio.start_server(handle, "127.0.0.1", port)
     log.info("WebDriverAgent relay on 127.0.0.1:%d (through the stream tunnel)", port)
@@ -457,15 +1125,33 @@ def patch_screen_stream(
     wda_bundle: str | None = None,
     wda_port: int = 8100,
     ctl_port: int = 0,
+    http_port: int = 8080,
 ) -> None:
     import asyncio
     from pymobiledevice3.remote.core_device import screen_stream as ss
 
-    ss.VIEWER_JS_TEMPLATE = _patch_viewer_help_shortcut(ss.VIEWER_JS_TEMPLATE)
-    global CTL_PORT, MJPEG_PORT
+    ss.VIEWER_JS_TEMPLATE = _patch_viewer_audio_source(
+        _patch_viewer_help_shortcut(ss.VIEWER_JS_TEMPLATE)
+    )
+    global CTL_PORT, MJPEG_PORT, SHARE_MANAGER, AIRPLAY_RECEIVER
     from .device import free_port
+    from . import device
     CTL_PORT = ctl_port or free_port(ext_port + 10)
     MJPEG_PORT = free_port(ext_port + 20)
+    if AIRPLAY_RECEIVER is not None:
+        AIRPLAY_RECEIVER.close()
+    AIRPLAY_RECEIVER = AirPlayReceiver(
+        str(device.load_config().get("device_name") or "iPhone"),
+        device.CONFIG_DIR / "logs" / "airplay.log",
+    )
+    import atexit
+    atexit.register(AIRPLAY_RECEIVER.close)
+    SHARE_MANAGER = LanShareManager(
+        {"viewer": http_port, "ext": ext_port, "ctl": CTL_PORT, "mjpeg": MJPEG_PORT,
+         "airplay": AIRPLAY_RECEIVER.http_port},
+        lambda: ss._build_self_signed_ssl_context("0.0.0.0"),
+        airplay=AIRPLAY_RECEIVER,
+    )
     _Automation.load()
     ss.AACELDDecoder = FFmpegAACELDDecoder
     # iOS hides the on-screen keyboard while a hardware keyboard (ours) is attached; the
@@ -585,7 +1271,8 @@ def build_html(upstream: bytes, ext_port: int) -> bytes:
         )
     body = (layer.BODY_INJECT.replace("__EXT_PORT__", str(ext_port)).replace("__CTL_PORT__", str(CTL_PORT))
             .replace("__BOOT_ID__", BOOT_ID)
-            .replace("__MJPEG_PORT__", str(MJPEG_PORT)))
+            .replace("__MJPEG_PORT__", str(MJPEG_PORT))
+            .replace("__AIRPLAY_PORT__", str(AIRPLAY_RECEIVER.http_port if AIRPLAY_RECEIVER else 0)))
     html = html.replace(b"</body>", body.encode() + b"</body>", 1)
     return html.replace(b"<title>pymobiledevice3 screen</title>", b"<title>iDesktop</title>")
 
@@ -601,6 +1288,52 @@ def _patch_viewer_help_shortcut(script: bytes) -> bytes:
     if script.count(disabled_shortcut) == 1 and shortcut not in script:
         return script
     raise RuntimeError("Could not uniquely locate the upstream viewer Help shortcut.")
+
+
+def _patch_viewer_audio_source(script: bytes) -> bytes:
+    audio_state = (
+        b"let audioCtx = null;\n"
+        b"let audioAbort = null;\n"
+        b"let audioActive = false;\n"
+        b"let audioReconnectPending = false;"
+    )
+    fetch_source = b"fetch('/audio.bin', { signal: audioAbort.signal })"
+    audio_buffer = b"audioCtx.createBuffer(2, frames, 48000)"
+    patched_fetch = b"fetch(audioSourceUrl, { signal: audioAbort.signal })"
+    patched_buffer = b"audioCtx.createBuffer(2, frames, audioSourceRate)"
+    bridge = b"""
+let audioSourceUrl = '/audio.bin';
+let audioSourceRate = 48000;
+window.__idesktop_set_audio_source = (url, rate) => {
+    const allowedUrl = url === '/audio.bin' ||
+        url === '/__idesktop/airplay/audio.bin' ||
+        /^http:\\/\\/127\\.0\\.0\\.1:\\d+\\/audio\\.bin$/.test(url);
+    if (!allowedUrl || (rate !== 48000 && rate !== 44100)) return;
+    if (audioSourceUrl === url && audioSourceRate === rate) return;
+    audioSourceUrl = url;
+    audioSourceRate = rate;
+    if (audioActive && audioAbort) audioAbort.abort();
+};
+"""
+    already_patched = (
+        script.count(audio_state) == 1
+        and script.count(patched_fetch) == 1
+        and script.count(patched_buffer) == 1
+        and script.count(b"window.__idesktop_set_audio_source") == 1
+    )
+    if already_patched:
+        return script
+    if (
+        script.count(audio_state) != 1
+        or script.count(fetch_source) != 1
+        or script.count(audio_buffer) != 1
+        or b"audioSourceUrl" in script
+        or b"audioSourceRate" in script
+    ):
+        raise RuntimeError("Could not uniquely locate the upstream viewer audio source.")
+    script = script.replace(audio_state, audio_state + bridge, 1)
+    script = script.replace(fetch_source, patched_fetch, 1)
+    return script.replace(audio_buffer, patched_buffer, 1)
 
 
 # ---------------------------------------------------------------------------- helper (pinch via WDA)
@@ -697,9 +1430,9 @@ class Helper(BaseHTTPRequestHandler):
             (device.CONFIG_DIR / RECONNECT_FLAG).write_text("1")
             return self._reply(200)
         if self.path == "/mjpeg":
-            # Fallback feed quality (WDA applies the scaling factor squared: 75 -> ~56% size).
+            # Match the controller's Smooth preset to keep the fallback responsive.
             try:
-                self.wda().configure_stream(fps=24, scale=75, quality=60)
+                self.wda().configure_stream(fps=30, scale=55, quality=45)
                 return self._reply(200)
             except Exception:
                 Helper._wda = None
@@ -823,7 +1556,7 @@ def main() -> None:
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
     if not a.helper_only:
-        patch_screen_stream(a.ext_port, a.wda_bundle, a.wda_port, a.ctl_port)
+        patch_screen_stream(a.ext_port, a.wda_bundle, a.wda_port, a.ctl_port, a.port)
         patch_userspace_dial_timeout()
         if a.wifi_host:
             patch_wifi_fallback(a.wifi_host)

@@ -6,6 +6,7 @@ venv/
 *.egg-info/
 build/
 dist/
+uxplay/
 
 # WebDriverAgent build output (extras/install-wda.ps1 makes it on demand)
 wda/
