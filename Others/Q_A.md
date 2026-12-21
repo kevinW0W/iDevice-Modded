@@ -328,14 +328,21 @@ uses a context menu in a conflicting way.
 ### 44. Keyboard shortcuts do not work.
 
 Focus the iDesktop window and try typing in a normal text field. Some shortcuts are intercepted by
-Windows or the active app. Alt is mapped to Command for iPhone shortcuts; Windows-key capture can
-be toggled with Ctrl+Alt+Shift+Win while iDesktop is focused.
+Windows or the active app. The Windows key is mapped to Command for iPhone shortcuts while
+iDesktop is focused. Toggle Windows-key Command capture with Ctrl+Alt+Shift+Win; outside iDesktop,
+the Windows key works normally. Win+L is blocked while iDesktop is focused to prevent locking
+Windows.
 
 ### 45. The iPhone's on-screen keyboard is hidden.
 
-iOS hides its on-screen keyboard while a hardware keyboard is connected. Press Ctrl+K or select
-**Show / hide keyboard** in the controls. This toggles the phone keyboard; iDesktop cannot always
-detect its actual current state.
+iOS hides its built-in on-screen keyboard while a hardware keyboard is connected. In the Classic
+window, click **On screen Keyboard** in the **Device** panel, directly below **Screenshot**. In
+Floating Phone, choose **⋯ > On screen Keyboard**. The blue highlight reflects the last toggle sent
+by iDesktop; iOS does not report the actual keyboard state, so toggling it directly on the phone can
+desynchronize the indicator. For a separate desktop keyboard that sends typing to the focused iPhone
+field, choose **Passkeys** in either menu.
+The custom keyboard supports letters, numbers, symbols, Shift, Backspace, Space, and Return. It only
+sends key presses and does not access saved Apple Passkeys.
 
 ### 46. Audio is missing on the PC.
 
@@ -428,19 +435,23 @@ WebDriverAgent-based Lite mode, which has lower frame rate and resolution. See
 
 ### 60. The passcode keypad is missing during Automation setup.
 
-iOS hides some system keypads from screen mirroring. Use the keypad overlay if it appears, or type
-the passcode from the PC keyboard and press Enter. Do not post a screenshot that reveals your
-passcode or notifications.
+iOS hides some system keypads from screen mirroring. Choose **Passcode** in the toolbar (or
+**⋯ > Passcode** in Floating Phone) to open iDesktop's custom keypad; it does not wake the phone.
+If the passcode-entry screen is not up yet, choose **Show it** on the keypad. You can also type the
+passcode from the PC keyboard and press Enter. Do not post a screenshot that reveals your passcode
+or notifications.
 
 ### 61. A password field or its keyboard is hidden while mirroring.
 
 iOS may conceal secure password-entry UI in the mirrored picture for privacy. iDesktop's custom
-keypad is only for the iPhone passcode; it does not provide an on-screen password keyboard.
-First tap the password field to focus it, then type with the PC keyboard. If you need the iPhone's
-software keyboard, press Ctrl+K or choose **Show / hide keyboard** in the controls; iOS can hide it
-while a hardware keyboard is connected. If you cannot tell whether the field has focus or the input
-was accepted, use the iPhone itself to enter the password rather than guessing. Password characters
-may remain masked by design. Do not include passwords in logs, screenshots, or bug reports.
+passcode keypad is only for the iPhone passcode. First tap the password field to focus it, then type
+with the PC keyboard or choose **Passkeys** in the toolbar (or **⋯ > Passkeys** in Floating Phone)
+to use the custom keyboard. To show or hide the iPhone's own software keyboard, choose **On screen
+Keyboard**; iOS can hide that keyboard while a hardware keyboard is connected. The custom keyboard
+sends keys to the phone and does not retrieve saved Apple Passkeys. If you cannot tell whether the
+field has focus or the input was accepted, use the iPhone itself to enter the password rather than
+guessing. Password characters may remain masked by design. Do not include passwords in logs,
+screenshots, or bug reports.
 
 ## Accounts and app restrictions
 

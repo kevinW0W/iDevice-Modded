@@ -17,9 +17,16 @@ try { for (const s of ['left','right']) if (!localStorage.getItem('tray-'+s)) lo
  #bottom-row { position:relative; left:var(--ext-dock-shift, 0px); box-sizing:border-box;
    max-width:min(100%, var(--ext-dock-max-width, 100%)); flex-wrap:wrap; justify-content:center; gap:4px }
  #bottom-row .btn { padding:4px 10px; font-size:12px }
+ #left-tray .btn.ext-toggle-on, #bottom-row .btn.ext-toggle-on {
+   color:#6cb4ff; background:#1d2b40; border-color:#4b88c9 }
+ #left-tray .btn.ext-toggle-on:hover, #bottom-row .btn.ext-toggle-on:hover { background:#24354e }
  @media (min-width: 901px) {
    #workspace { align-items:stretch }
    #stage-wrap { justify-content:safe center }
+   html, body { height:100%; min-height:0; overflow:hidden }
+   body { height:100vh; height:100dvh }
+   #workspace, #stage-wrap { min-height:0 }
+   .tray .tray-content { max-height:calc(100dvh - 110px) }
  }
  @media (max-width: 900px) { body:not(.ext-more) #left-tray, body:not(.ext-more) #right-tray { display:none } }
  canvas { image-rendering:auto !important }
@@ -174,6 +181,32 @@ try { for (const s of ['left','right']) if (!localStorage.getItem('tray-'+s)) lo
  .ext-km-editor-actions { grid-column:1/-1; display:flex; flex-wrap:wrap; gap:7px }
  #ext-km-status { grid-column:1/-1; min-height:18px; color:#a9d4ff; font-size:12px }
  .ext-km-footer { width:min(1500px,100%); margin:12px auto 0; display:flex; justify-content:space-between; gap:12px }
+ #ext-passkeys { position:relative; z-index:18; display:none; box-sizing:border-box; flex-direction:column; gap:4px;
+   padding:7px 8px 8px; color:#17181b; background:rgba(215,218,225,.97); border:1px solid #ffffffb8;
+   border-radius:24px; box-shadow:0 8px 24px #0005; backdrop-filter:blur(18px);
+   font:13px system-ui,sans-serif; touch-action:manipulation; user-select:none }
+ #ext-passkeys.open { display:flex }
+ #ext-passkeys-head { display:flex; align-items:center; justify-content:flex-end; position:relative; min-height:14px }
+ #ext-passkeys-head::before { content:""; position:absolute; left:50%; top:50%; width:30px; height:4px;
+   border-radius:3px; background:#a9adb5; transform:translate(-50%,-50%) }
+ #ext-passkeys-head button, .ext-passkeys-key { color:#17181b; border:1px solid #ffffffa8;
+   border-radius:6px; background:#fff; color:#17181b; box-shadow:0 1px 0 #b8bbc2;
+   font:500 clamp(11px,3.3vw,18px) system-ui,sans-serif; touch-action:manipulation }
+ #ext-passkeys-head button { position:relative; z-index:1; padding:1px 8px; border-radius:999px;
+   background:#ffffffb8; box-shadow:0 1px 0 #b8bbc2; font-size:10px }
+ #ext-passkeys-rows { display:flex; flex:1; min-height:0; flex-direction:column; gap:5px }
+ .ext-passkeys-row { display:flex; flex:1; min-height:0; justify-content:center; gap:5px }
+ #ext-passkeys-rows > .ext-passkeys-row:nth-child(2) { padding:0 10px }
+ .ext-passkeys-key { box-sizing:border-box; flex:1 1 0; min-width:0; padding:0 2px }
+ .ext-passkeys-key.action { flex-grow:1.5; background:rgba(169,173,182,.92); border-color:#ffffff70; box-shadow:0 1px 0 #999da6 }
+ .ext-passkeys-key.space { flex-grow:4 }
+ .ext-passkeys-key[aria-pressed="true"] { color:#1769aa; background:#e9f4ff; border-color:#3489d8;
+   box-shadow:inset 0 0 0 1px #3489d8,0 1px 0 #999da6 }
+ .ext-passkeys-key.caps-lock { background:#d8eaff;
+   box-shadow:inset 0 -3px 0 #3489d8,0 1px 0 #999da6 }
+ .ext-passkeys-key:active, #ext-passkeys-head button:active { background:#d0d4dc }
+ .ext-passkeys-key:focus-visible, #ext-passkeys-head button:focus-visible {
+   outline:2px solid #1674db; outline-offset:1px }
  @media (max-width:900px) {
    #ext-km-modal { padding:12px }
    .ext-km-layout { grid-template-columns:1fr; grid-template-rows:minmax(230px,1fr) minmax(260px,1fr) }
@@ -238,6 +271,7 @@ BODY_INJECT = """
   setInterval(refreshAirPlayState, 1500);
   const canvas = document.getElementById('c');
   const row = document.getElementById('bottom-row');
+  const stageWrap = document.getElementById('stage-wrap');
   const toastEl = document.getElementById('ext-toast');
   let toastT = 0;
   const toast = (m) => { toastEl.textContent = m; toastEl.classList.add('show');
@@ -340,6 +374,30 @@ BODY_INJECT = """
   for (const [name, fn] of Object.entries(gestures)) {
     const b = document.createElement('button'); b.className = 'btn'; b.textContent = name;
     b.addEventListener('click', () => fn()); row.appendChild(b);
+  }
+  let keyboardToggleOn = false, onScreenKeyboardButton = null;
+  const deviceScreenshotButton = document.getElementById('screenshot');
+  const entryButtons = [
+    ['Passcode', openPasscode, 'Open the custom passcode keypad'],
+    ['On screen Keyboard', () => toggleKeyboard(), "Show or hide the iPhone's built-in on-screen keyboard"],
+    ['Passkeys', togglePasskeysKeyboard, 'Open a custom keyboard for typing into the focused iPhone field'],
+  ];
+  for (const [label, fn, title] of entryButtons) {
+    const b = document.createElement('button'); b.className = 'btn'; b.textContent = label; b.title = title;
+    b.addEventListener('click', fn);
+    if (label === 'On screen Keyboard') {
+      b.classList.add('ext-toggle-button');
+      b.setAttribute('aria-pressed', 'false');
+      onScreenKeyboardButton = b;
+      if (deviceScreenshotButton?.parentElement) {
+        deviceScreenshotButton.after(b);
+      } else {
+        report('Could not find the Device panel to place the keyboard control.');
+        row.prepend(b);
+      }
+    } else {
+      row.appendChild(b);
+    }
   }
   for (const [label, s] of [['Zoom +', 1.8], ['Zoom −', 0.5]]) {
     const b = document.createElement('button'); b.className = 'btn'; b.textContent = label;
@@ -1738,7 +1796,6 @@ BODY_INJECT = """
     const stacked = window.matchMedia('(max-width: 900px)').matches;
     const trayWidths = stacked ? [0, 0] : ['left-tray', 'right-tray']
       .map(id => document.getElementById(id)?.getBoundingClientRect().width || 0);
-    const stageWrap = document.getElementById('stage-wrap');
     stageWrap.style.setProperty('--ext-center-shift', stageCenterOffset(...trayWidths) + 'px');
     const z = (typeof zoom === 'number' ? zoom : 1);
     stageWrap.classList.toggle('zoomed', z > 1);
@@ -1753,7 +1810,8 @@ BODY_INJECT = """
     const top = document.getElementById('topbar').getBoundingClientRect().height;
     const availH = big ? vh : stacked
       ? vh - top - bottom - fitPadding
-      : stageCanvasAvailableHeight(stageWrap.clientHeight, bottom, stagePaddingTop, stagePaddingBottom, stageGap);
+      : stageCanvasAvailableHeight(stageWrap.clientHeight, bottom, stagePaddingTop,
+          stagePaddingBottom, stageGap);
     const zoomResetButton = document.getElementById('zoom-reset');
     if (zoomResetButton) zoomResetButton.textContent = Math.round(z * 100) + '%';
     const frameExtra = frameOn ? Math.max(10, Math.min(natW, natH) * 0.07) : 0;
@@ -1775,6 +1833,7 @@ BODY_INJECT = """
     row.style.setProperty('--ext-dock-shift', centeredDockOffset(
       screenRect.left, screenRect.width, dockRect.left, dockRect.width, currentDockOffset) + 'px');
     positionNotch();
+    if (passkeysShown) positionPasskeysKeyboard();
   };
   const refitCanvas = () => {
     window.fitCanvasToViewport();
@@ -1988,9 +2047,10 @@ BODY_INJECT = """
       moveIntoPip(basic, extBezel);
       moveIntoPip(disc, extBezel);
       moveIntoPip(paused, extBezel);
+      moveIntoPip(passkeysKeyboard, pipDoc.body);
       for (const button of hardwareButtons) moveIntoPip(button, extPhone);
       deviceFrame.parentNode.replaceChild(placeholder, deviceFrame);
-      pipDoc.body.replaceChildren(stage, extPhone, homeBar, extCtl);
+      pipDoc.body.replaceChildren(stage, extPhone, passkeysKeyboard, homeBar, extCtl);
       updateNotchState();
       pipDoc.body.classList.toggle('ext-basic-on', basicOn && basic.naturalWidth > 0);
       if (sharedPipButton) sharedPipButton.textContent = 'Close Floating Phone';
@@ -2077,6 +2137,7 @@ BODY_INJECT = """
           place(homeBar, X + Math.round((frame.pw - homeWidth) / 2),
             OY + frame.ph + HOMEBAR_GAP, homeWidth, HOMEBAR_H, 10);
         }
+        if (passkeysShown) positionPasskeysKeyboard();
         extCtl.style.left = '0px';
         extCtl.style.top = '0px';
         extCtl.style.width = vw + 'px';
@@ -2290,6 +2351,7 @@ BODY_INJECT = """
     pin: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
     kbd: '<rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/>',
     keys: '<circle cx="7" cy="7" r="2"/><circle cx="17" cy="7" r="2"/><circle cx="7" cy="17" r="2"/><circle cx="17" cy="17" r="2"/><path d="M9 7h6M7 9v6M17 9v6M9 17h6"/>',
+    passkeys: '<rect x="2.5" y="5" width="19" height="14" rx="2"/><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M7 13h.01M11 13h.01M15 13h.01M8 16h8"/>',
     more: '<circle cx="5.5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="18.5" cy="12" r="1.2"/>',
     share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.7 10.7l6.6-4.4M8.7 13.3l6.6 4.4"/>',
   };
@@ -2305,7 +2367,9 @@ BODY_INJECT = """
      ['bell', 'Notifications', () => gestures['Notifications']()],
      ['search', 'Spotlight', () => gestures['Spotlight']()],
      ['siri', 'Siri', upClick('#bottom-row [data-btn="siri"]')],
-     ['kbd', 'Show / hide keyboard', () => toggleKeyboard()],
+     ['pin', 'Passcode', openPasscode],
+     ['kbd', 'On screen Keyboard', () => toggleKeyboard()],
+     ['passkeys', 'Passkeys', togglePasskeysKeyboard],
      ['keys', () => keymapMode ? 'Close Key Mapping' : 'Game Key Mapping', () => setKeymapMode(!keymapMode)],
      ['notch', () => notchLabel(), toggleProNotch]],
     [['zin', 'Zoom in', () => pinch(0.5, 0.5, 1.8)],
@@ -2763,7 +2827,32 @@ BODY_INJECT = """
   // just started and WebDriverAgent hasn't answered for a few seconds (that's the prompt), and on
   // the first click on the mirror while the phone is locked (Automation reports that).
   const HID_DIGIT = {1: 0x1E, 2: 0x1F, 3: 0x20, 4: 0x21, 5: 0x22, 6: 0x23, 7: 0x24, 8: 0x25, 9: 0x26, 0: 0x27};
-  const HID_ENTER = 0x28, HID_BACKSPACE = 0x2A;
+  const HID_ENTER = 0x28, HID_BACKSPACE = 0x2A, HID_SHIFT = 0xE1, HID_SPACE = 0x2C;
+  const HID_CHARACTER_MAP = {
+    ...Object.fromEntries([...('abcdefghijklmnopqrstuvwxyz')].map((character, index) =>
+      [character, [0x04 + index, false]])),
+    ...Object.fromEntries(Object.entries(HID_DIGIT).map(([character, usage]) => [String(character), [usage, false]])),
+    ',': [0x36, false], '<': [0x36, true], '.': [0x37, false], '>': [0x37, true],
+    '/': [0x38, false], '?': [0x38, true], ';': [0x33, false], ':': [0x33, true],
+    "'": [0x34, false], '"': [0x34, true], '[': [0x2F, false], '{': [0x2F, true],
+    ']': [0x30, false], '}': [0x30, true], [String.fromCharCode(92)]: [0x31, false], '|': [0x31, true],
+    '`': [0x35, false], '~': [0x35, true], '-': [0x2D, false], '_': [0x2D, true],
+    '=': [0x2E, false], '+': [0x2E, true], '!': [0x1E, true], '@': [0x1F, true],
+    '#': [0x20, true], '$': [0x21, true], '%': [0x22, true], '^': [0x23, true],
+    '&': [0x24, true], '*': [0x25, true], '(': [0x26, true], ')': [0x27, true],
+  };
+  function passkeysKeyReport(character, shifted) {
+    if (!Object.hasOwn(HID_CHARACTER_MAP, character)) throw new Error('Unsupported keyboard character');
+    const entry = HID_CHARACTER_MAP[character];
+    const [usage, needsShift] = entry;
+    return shifted || needsShift ? [HID_SHIFT, usage] : [usage];
+  }
+  function sendPasskeysCharacter(character, shifted) {
+    const usages = passkeysKeyReport(character, shifted);
+    return usages.includes(HID_SHIFT)
+      ? hidKeys([HID_SHIFT], false).then(() => hidKeys(usages))
+      : hidKeys(usages);
+  }
   const pin = document.createElement('div');
   pin.id = 'ext-pin';
   pin.style.cssText = 'position:fixed;display:none;z-index:17;background:rgba(12,12,14,.94);color:#fff;' +
@@ -2796,21 +2885,47 @@ BODY_INJECT = """
   // Keys go out strictly one after another: two quick clicks must not overlap (key A down, key B
   // down, both up), which iOS can read as one key and the code comes out short.
   let keyChain = Promise.resolve();
-  function hidKey(usage) {
+  function hidKeys(usages, releaseAfter = true) {
     keyChain = keyChain.then(async () => {
-      for (const usages of [[usage], []]) {
-        await fetch('/key', {method: 'POST', headers: {'Content-Type': 'application/json'},
-                             body: JSON.stringify({usages})}).catch(() => {});
+      let failure = null;
+      for (const reportUsages of releaseAfter ? [usages, []] : [usages]) {
+        try {
+          const response = await fetch('/key', {method: 'POST', headers: {'Content-Type': 'application/json'},
+                                                body: JSON.stringify({usages: reportUsages})});
+          if (!response.ok) throw new Error('HTTP ' + response.status);
+        } catch (error) {
+          failure = failure || error;
+        }
         await sleep(30);
       }
+      if (failure) throw failure;
+    }).catch((error) => {
+      report('Keyboard input failed: ' + (error.message || error));
+      toast('Could not send keyboard input');
     });
     return keyChain;
   }
+  const hidKey = (usage) => hidKeys([usage]);
   function showPin(on, auto = false) {
     if (on && !pinShown) pinShownAt = Date.now();
     pinShown = on; pinAuto = on && auto;
     if (!on) { pinCount = 0; pinDots.textContent = ''; }
     placeOver(pin, on);
+  }
+  async function wakePasscodeScreen() {
+    try {
+      const response = await fetch('/button', {method: 'POST', headers: {'Content-Type': 'application/json'},
+                                               body: JSON.stringify({name: 'home', state: 'press'})});
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      pinCount = 0; pinDots.textContent = '';
+    } catch (error) {
+      report('Could not show the iPhone passcode screen: ' + (error.message || error));
+      toast('Could not show the iPhone passcode screen');
+    }
+  }
+  function openPasscode() {
+    const needsPasscode = phoneLocked || (auto.wanted && auto.running && !wdaOk);
+    showPin(true, needsPasscode);
   }
   pin.addEventListener('pointerdown', async (e) => {
     const k = e.target.dataset && e.target.dataset.k;
@@ -2818,9 +2933,7 @@ BODY_INJECT = """
     e.preventDefault(); e.stopPropagation();
     if (Date.now() - pinShownAt < 500) return;   // a click meant for the screen as the keypad appeared
     if (k === 'wake') {
-      await fetch('/button', {method: 'POST', headers: {'Content-Type': 'application/json'},
-                              body: JSON.stringify({name: 'home', state: 'press'})}).catch(() => {});
-      pinCount = 0; pinDots.textContent = ''; return;
+      await wakePasscodeScreen(); return;
     }
     if (k === 'close') { pinDismissedAt = Date.now(); if (phoneLocked) lockDismissed = true; showPin(false); return; }
     if (k === 'del') { pinCount = Math.max(0, pinCount - 1); pinDots.textContent = '•'.repeat(pinCount); await hidKey(HID_BACKSPACE); return; }
@@ -2864,17 +2977,205 @@ BODY_INJECT = """
     if (pinShown && pinAuto && wdaOk && !phoneLocked) showPin(false);   // prompt answered / unlocked
     if (pinShown) placeOver(pin, true);
   }, 1000);
-  // iOS hides its keyboard while ours (a hardware keyboard to iOS) is attached; Eject toggles it.
-  // iOS doesn't report which way it is (and it changes on the phone too), so this is a plain
-  // toggle with no on/off label - a guessed one was wrong as often as not.
-  const toggleKeyboard = () => {
-    toast("Toggled the iPhone's on-screen keyboard");
-    return fetch('/button', {method: 'POST', headers: {'Content-Type': 'application/json'},
-                             body: JSON.stringify({name: 'keyboard'})}).catch(() => {});
+  // iOS doesn't report keyboard visibility, so this indicator reflects toggles sent from iDesktop.
+  const toggleKeyboard = async () => {
+    try {
+      const response = await fetch('/button', {method: 'POST', headers: {'Content-Type': 'application/json'},
+                                               body: JSON.stringify({name: 'keyboard'})});
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      keyboardToggleOn = !keyboardToggleOn;
+      refreshKeyboardToggle();
+      toast(keyboardToggleOn ? 'On-screen keyboard assumed on' : 'On-screen keyboard assumed off');
+    } catch (error) {
+      report('Could not toggle the iPhone on-screen keyboard: ' + (error.message || error));
+      toast('Could not toggle the iPhone on-screen keyboard');
+    }
   };
-  window.addEventListener('keydown', (e) => {
-    if (e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'k') { e.preventDefault(); e.stopImmediatePropagation(); toggleKeyboard(); }
-  }, true);
+  const passkeysKeyboard = document.createElement('section');
+  passkeysKeyboard.id = 'ext-passkeys';
+  passkeysKeyboard.setAttribute('aria-label', 'Passkeys custom keyboard');
+  passkeysKeyboard.innerHTML =
+    '<div id="ext-passkeys-head"><button type="button" aria-label="Hide custom keyboard">Hide</button></div>' +
+    '<div id="ext-passkeys-rows"></div>';
+  document.body.appendChild(passkeysKeyboard);
+  const passkeysRows = passkeysKeyboard.querySelector('#ext-passkeys-rows');
+  let passkeysShown = false, passkeysSymbols = false, passkeysShift = false, passkeysCapsLock = false;
+  let lastShiftTapAt = 0;
+  const alphaRows = [
+    [...'qwertyuiop'].map((value) => ({label: value, value})),
+    [...'asdfghjkl'].map((value) => ({label: value, value})),
+    [
+      {label: '⇧', aria: 'Shift', action: 'shift', actionClass: true},
+      ...[...'zxcvbnm'].map((value) => ({label: value, value})),
+      {label: '⌫', aria: 'Backspace', action: 'backspace', actionClass: true},
+    ],
+    [
+      {label: '123', action: 'symbols', actionClass: true},
+      {label: ',', value: ','},
+      {label: ' ', aria: 'Space', value: ' ', actionClass: true, space: true},
+      {label: '.', value: '.'},
+      {label: '↵', aria: 'Return', action: 'enter', actionClass: true},
+    ],
+  ];
+  const symbolRows = [
+    [...'1234567890'].map((value) => ({label: value, value})),
+    [
+      ...['-', '/', ':', ';', '(', ')', '$', '&', '@', '"'].map((value) => ({label: value, value})),
+    ],
+    [
+      {label: '#+=', action: 'moreSymbols', actionClass: true},
+      ...['.', ',', '?', '!', "'"].map((value) => ({label: value, value})),
+      {label: '⌫', aria: 'Backspace', action: 'backspace', actionClass: true},
+    ],
+    [
+      {label: 'ABC', action: 'letters', actionClass: true},
+      {label: ' ', aria: 'Space', value: ' ', actionClass: true, space: true},
+      {label: '↵', aria: 'Return', action: 'enter', actionClass: true},
+    ],
+  ];
+  const moreSymbolRows = [
+    ['[', ']', '{', '}', '#', '%', '^', '*', '+', '='].map((value) => ({label: value, value})),
+    ['_', String.fromCharCode(92), '|', '~', '<', '>', '-', ':', ';', '/']
+      .map((value) => ({label: value, value})),
+    [
+      {label: '123', action: 'primarySymbols', actionClass: true},
+      ...['.', ',', '?', '!', "'"].map((value) => ({label: value, value})),
+      {label: '⌫', aria: 'Backspace', action: 'backspace', actionClass: true},
+    ],
+    [
+      {label: 'ABC', action: 'letters', actionClass: true},
+      {label: ' ', aria: 'Space', value: ' ', actionClass: true, space: true},
+      {label: '↵', aria: 'Return', action: 'enter', actionClass: true},
+    ],
+  ];
+  let passkeysMoreSymbols = false;
+  function togglePasskeysShift(now) {
+    if (now === undefined) now = Date.now();
+    if (passkeysCapsLock) {
+      passkeysCapsLock = false;
+      passkeysShift = false;
+      lastShiftTapAt = 0;
+      return;
+    }
+    if (passkeysShift && lastShiftTapAt && now - lastShiftTapAt <= 500) {
+      passkeysCapsLock = true;
+      lastShiftTapAt = 0;
+      return;
+    }
+    passkeysShift = !passkeysShift;
+    lastShiftTapAt = passkeysShift ? now : 0;
+  }
+  function clearPasskeysShift() {
+    passkeysShift = false;
+    passkeysCapsLock = false;
+    lastShiftTapAt = 0;
+  }
+  function passkeysKeyboardHeight(screenHeight) {
+    return Math.round(Math.min(280, Math.max(160, screenHeight * 0.44)));
+  }
+  function positionPasskeysKeyboard() {
+    if (!passkeysShown) return;
+    const r = canvas.getBoundingClientRect();
+    const height = Math.min(r.height, passkeysKeyboardHeight(r.height));
+    Object.assign(passkeysKeyboard.style, {
+      position: 'fixed',
+      left: r.left + 'px',
+      top: r.bottom - height + 'px',
+      width: r.width + 'px',
+      height: height + 'px',
+      margin: '0',
+      borderRadius: getComputedStyle(canvas).borderRadius || '0',
+    });
+  }
+  function passkeysKeyButton(key) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'ext-passkeys-key' +
+      (key.actionClass ? ' action' : '') + (key.space ? ' space' : '');
+    const isLetter = typeof key.value === 'string' && /^[a-z]$/i.test(key.value);
+    const label = passkeysShift && isLetter ? key.value.toUpperCase() : key.label;
+    button.textContent = label;
+    button.setAttribute('aria-label', key.action === 'shift'
+      ? passkeysCapsLock ? 'Caps Lock on' : passkeysShift ? 'Shift on' : 'Shift off' : key.aria || label);
+    if (key.action === 'shift') {
+      button.setAttribute('aria-pressed', String(passkeysShift));
+      button.classList.toggle('caps-lock', passkeysCapsLock);
+    }
+    button.addEventListener('click', async (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (key.action === 'shift') {
+        togglePasskeysShift();
+        renderPasskeysKeyboard();
+      } else if (key.action === 'symbols') {
+        passkeysSymbols = true;
+        passkeysMoreSymbols = false;
+        clearPasskeysShift();
+        renderPasskeysKeyboard();
+      } else if (key.action === 'letters') {
+        passkeysSymbols = false;
+        passkeysMoreSymbols = false;
+        clearPasskeysShift();
+        renderPasskeysKeyboard();
+      } else if (key.action === 'primarySymbols') {
+        passkeysSymbols = true;
+        passkeysMoreSymbols = false;
+        clearPasskeysShift();
+        renderPasskeysKeyboard();
+      } else if (key.action === 'moreSymbols') {
+        passkeysSymbols = true;
+        passkeysMoreSymbols = true;
+        clearPasskeysShift();
+        renderPasskeysKeyboard();
+      } else if (key.action === 'backspace') {
+        await hidKey(HID_BACKSPACE);
+      } else if (key.action === 'enter') {
+        await hidKey(HID_ENTER);
+      } else if (key.value === ' ') {
+        await hidKey(HID_SPACE);
+      } else if (key.value) {
+        const character = /^[a-z]$/i.test(key.value) ? key.value.toLowerCase() : key.value;
+        await sendPasskeysCharacter(character, passkeysShift);
+        if (passkeysShift && !passkeysCapsLock) {
+          passkeysShift = false;
+          lastShiftTapAt = 0;
+          renderPasskeysKeyboard();
+        }
+      }
+    });
+    return button;
+  }
+  function renderPasskeysKeyboard() {
+    const rows = passkeysMoreSymbols ? moreSymbolRows : passkeysSymbols ? symbolRows : alphaRows;
+    passkeysRows.replaceChildren(...rows.map((keys) => {
+      const row = document.createElement('div');
+      row.className = 'ext-passkeys-row';
+      for (const key of keys) row.appendChild(passkeysKeyButton(key));
+      return row;
+    }));
+    positionPasskeysKeyboard();
+  }
+  function togglePasskeysKeyboard() {
+    passkeysShown = !passkeysShown;
+    passkeysKeyboard.classList.toggle('open', passkeysShown);
+    if (passkeysShown) {
+      if (!sharedPipLayout) document.body.appendChild(passkeysKeyboard);
+      renderPasskeysKeyboard();
+    }
+    window.fitCanvasToViewport();
+  }
+  function hidePasskeysKeyboard() {
+    passkeysShown = false;
+    passkeysKeyboard.classList.remove('open');
+    clearPasskeysShift();
+    window.fitCanvasToViewport();
+  }
+  passkeysKeyboard.querySelector('#ext-passkeys-head button')
+    .addEventListener('click', hidePasskeysKeyboard);
+  window.addEventListener('resize', () => { if (passkeysShown) positionPasskeysKeyboard(); });
+  window.visualViewport?.addEventListener('resize', () => { if (passkeysShown) positionPasskeysKeyboard(); });
+  { const prev = window.__extPlaceOverlays;
+    window.__extPlaceOverlays = () => { prev?.(); if (passkeysShown) positionPasskeysKeyboard(); }; }
   // Buttons that only work while Automation (WebDriverAgent) runs: shown dimmed when it's off.
   const NEEDS_AUTO = new Set(['zin', 'zout']);
   // Dim the phone's own screen (keyboard brightness keys); the captured picture isn't affected.
@@ -2952,9 +3253,9 @@ BODY_INJECT = """
     bell: 'Swipe down from the top-left: notifications',
     search: 'Swipe down on the home screen: search',
     siri: 'Hold the side button for Siri (Ctrl+S)',
-    pin: 'Type your passcode when iOS hides its keypad from the mirror (lock screen, "Enable UI Automation")',
-    kbd: "Show or hide the iPhone's own keyboard in text fields (Ctrl+K). iOS hides it while your PC keyboard is " +
-         "connected; this flips it either way",
+    pin: 'Open the custom passcode keypad. Does not read or save your code',
+    kbd: "Show or hide the iPhone's built-in on-screen keyboard",
+    passkeys: 'Open a custom keyboard for typing into the focused iPhone field; it does not access saved Apple Passkeys',
     zin: 'Two-finger zoom in at the screen centre (or Ctrl + mouse wheel). Needs Automation',
     zout: 'Two-finger zoom out (or Ctrl + mouse wheel). Needs Automation',
     shot: 'Save a full-resolution screenshot to Downloads (Ctrl+P)',
@@ -3010,7 +3311,26 @@ BODY_INJECT = """
       if (p.icon === 'share') p.el.classList.toggle('on', sharing);
       p.el.classList.toggle('needs-auto', NEEDS_AUTO.has(p.icon) && !auto.running);
     }
+    refreshKeyboardToggle();
   }
+  function refreshKeyboardToggle() {
+    const pressed = String(keyboardToggleOn);
+    const title = keyboardToggleOn
+      ? 'On screen Keyboard: assumed on. Click to toggle off. Toggling it on the iPhone may desynchronize this indicator.'
+      : 'On screen Keyboard: assumed off. Click to toggle on. Toggling it on the iPhone may desynchronize this indicator.';
+    if (onScreenKeyboardButton) {
+      onScreenKeyboardButton.classList.toggle('ext-toggle-on', keyboardToggleOn);
+      onScreenKeyboardButton.setAttribute('aria-pressed', pressed);
+      onScreenKeyboardButton.title = title;
+    }
+    const pill = pills.find((item) => item.icon === 'kbd');
+    if (pill) {
+      pill.el.classList.toggle('on', keyboardToggleOn);
+      pill.el.setAttribute('aria-pressed', pressed);
+      pill.el.title = title;
+    }
+  }
+  refreshKeyboardToggle();
   const fab = document.createElement('div'); fab.className = 'ext-fab'; fab.title = 'Controls (Ctrl+M)';
   fab.innerHTML = svg('more'); extCtl.appendChild(fab);
   const pinFab = document.createElement('div'); pinFab.className = 'ext-fab';
@@ -3113,6 +3433,7 @@ BODY_INJECT = """
       compactOn = want; document.body.classList.toggle('ext-compact', want);
       updatePinButton();
       if (want) {
+        document.body.appendChild(passkeysKeyboard);
         moveInto(canvas, extBezel); moveInto(frameNotch, extBezel);
         moveInto(document.getElementById('offline-overlay'), extBezel);
         for (const hw of document.querySelectorAll('#device-frame .hw')) moveInto(hw, extPhone);
@@ -3133,9 +3454,11 @@ BODY_INJECT = """
     const full = innerWidth >= screen.availWidth * 0.9;
     const sideways = natW > natH;
     let L = parseFloat(stored('ext-L')) || Math.min(screen.availHeight * 0.88, 1000);
-    const below = bigFloat ? 0 : HOMEBAR_H + HOMEBAR_GAP;   // room for the home bar under the phone
-    L = Math.max(320, Math.min(L, sideways ? screen.availWidth * 0.9 : (full ? innerHeight - 6 - below : screen.availHeight * 0.97 - below)));
+    const belowBase = bigFloat ? 0 : HOMEBAR_H + HOMEBAR_GAP;
+    L = Math.max(320, Math.min(L, sideways ? screen.availWidth * 0.9 :
+      (full ? innerHeight - 6 - belowBase : screen.availHeight * 0.97 - belowBase)));
     if (bigFloat) L = sideways ? Math.min(innerWidth - 250, (innerHeight - 10) * natW / natH) : innerHeight - 10;
+    const below = belowBase;
     const RIM = Math.max(3, Math.round(L * 0.0035)), B = Math.max(7, Math.round(L * 0.009)), E = RIM + B;
     let sw, sh;
     if (sideways) { sw = L - 2 * E; sh = sw * natH / natW; } else { sh = L - 2 * E; sw = sh * natW / natH; }
@@ -3264,12 +3587,8 @@ BODY_INJECT = """
     }
   }, true);
 
-  // iPad-style shortcuts: the Windows key belongs to Windows, so Alt plays Cmd on the phone
-  // (Alt+Space = Spotlight, Alt+H = Home, Alt+C/V/X/Z/A/F/T in apps that support them).
-  // Alt+Tab stays with Windows.
-  CODE_TO_HID.AltLeft = 0xE3; CODE_TO_HID.AltRight = 0xE7;
-  // Stop Alt from focusing the browser's menu while it's being used as Cmd.
-  window.addEventListener('keyup', (e) => { if (e.key === 'Alt' && document.activeElement === canvas) e.preventDefault(); }, true);
+  // The host captures Windows keys as F13/F14 so they act as iPad-style Command modifiers.
+  CODE_TO_HID.F13 = 0xE3; CODE_TO_HID.F14 = 0xE7;
 
   // Self-update: the server rebuilds this page from viewer_layer.py on every load; when it
   // changes, reload so new buttons/fixes appear without touching the stream session.

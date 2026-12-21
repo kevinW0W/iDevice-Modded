@@ -176,9 +176,11 @@ The phone then appears on your desktop. From now on, opening iDesktop goes strai
 | Side buttons | Click (or hold) the buttons on the rim: action, volume, power |
 | Desktop Mode | Controls > Desktop Mode: extra-small, iPad-like text (click again to restore your text size) |
 | Screenshot | Ctrl+P, saved to Downloads at full resolution |
-| Keyboard | Just type. Alt = ⌘, Ctrl+L = lock, Ctrl+[ / ] = volume, Ctrl+S = Siri. Windows-key shortcuts work normally when iDesktop is out of focus; while it is focused, press Ctrl+Alt+Shift+Win to toggle Windows-key capture. |
+| Keyboard | Just type. Win = ⌘, Ctrl+L = lock, Ctrl+[ / ] = volume, Ctrl+S = Siri. While iDesktop is focused, Ctrl+Alt+Shift+Win toggles Windows-key Command capture; Win+L is blocked to prevent locking Windows. Outside iDesktop the Windows key works normally. |
 | Game key mappings | **Key Mapping** in the toolbar or **Controls > Game Key Mapping**: place tap targets and a WASD stick on the phone screen. |
-| On-screen keyboard | Ctrl+K or Controls > Show / hide keyboard. iOS hides it while a hardware keyboard (iDesktop) is attached; this toggles it back |
+| Passcode keypad | **Passcode** in the toolbar opens iDesktop's custom keypad; in Floating Phone use **⋯ > Passcode**. It does not wake the phone or read/save the passcode. |
+| On screen Keyboard | In the Classic window, find it in the **Device** panel directly below **Screenshot**; in Floating Phone, choose **⋯ > On screen Keyboard**. Its blue highlight reflects the last toggle sent by iDesktop; iOS does not report the true keyboard state, so toggling it directly on the phone can desynchronize the indicator. |
+| Custom keyboard | Click **Passkeys** in the toolbar, or **⋯ > Passkeys** in Floating Phone, to open a QWERTY keyboard that types into the focused iPhone field. It includes letters, numbers, symbols, Shift, Backspace, Space, and Return. It sends key presses to the phone and does not access saved Apple Passkeys. |
 | Classic window | Controls > Classic window (toolbar, accessibility and clipboard panels) |
 
 ### Floating controls
@@ -194,7 +196,9 @@ The floating controls are stacked vertically beside the phone: **⋯**, pushpin,
 | **Notifications** | Swipes down from the top-left corner. |
 | **Spotlight** | Opens search on the home screen. |
 | **Siri** | Holds the side button to start Siri (Ctrl+S). |
-| **Show / hide keyboard** | Shows or hides the iPhone's own keyboard in text fields (Ctrl+K). iOS doesn't tell iDesktop which way it is, so the button just flips it. iOS hides it while your PC keyboard is connected, which iDesktop always is, so use this if you want it back. |
+| **Passcode** | Opens iDesktop's custom keypad for entering the iPhone passcode when iOS hides its own keys. It does not wake the phone or reveal/store the passcode. |
+| **On screen Keyboard** | Shows or hides the iPhone's built-in software keyboard in a focused text field. |
+| **Passkeys** | Opens the custom QWERTY keyboard for typing into the focused iPhone field. It sends key presses to the phone; it does not read or use saved Apple Passkeys. |
 | **Game Key Mapping** | Opens the shared tap-target and WASD-stick editor; it opens in a separate window while floating. |
 | **Zoom in / Zoom out** | A two-finger pinch at the centre of the screen. Ctrl + mouse wheel pinches where the mouse is. *Needs Automation.* |
 | **Screenshot** | Saves the phone's screen to Downloads at full resolution (Ctrl+P). |
@@ -236,7 +240,7 @@ If you haven't installed the WebDriverAgent extra, the Automation button doesn't
 
 ### Passcode keypad
 
-iOS hides its passcode keypad from screen mirroring, so on the lock screen or the "Enable UI Automation" prompt you'd see the prompt but no keys. iDesktop puts its own keypad over the phone's screen when it's needed: once when Automation starts and iOS asks for the passcode, and (with Automation on) when you click the mirror while the phone is locked. Its keys type the digits on the phone; click them at any pace. iOS checks 4- and 6-digit codes by itself; for any other length (or a letters passcode, typed on your PC keyboard) press Done or Enter at the end. Each new code first clears anything stray clicks already typed. If the phone hasn't opened its Enter Passcode screen yet, click **Passcode screen not up yet? Show it** on the keypad. Close it if you don't need it; clicks then reach the lock screen until the phone locks again. Your PC keyboard's number keys and Enter always work too.
+iOS hides its passcode keypad from screen mirroring, so on the lock screen or the "Enable UI Automation" prompt you'd see the prompt but no keys. iDesktop puts its own keypad over the phone's screen when needed, or on demand with **Controls > Passcode**. Opening that control only shows the custom keypad; it does not wake the phone. If the passcode-entry screen is not up yet, use **Show it** on the custom keypad. Its keys type the digits on the phone; click them at any pace. iOS checks 4- and 6-digit codes by itself; for any other length (or a letters passcode, typed on your PC keyboard) press Done or Enter at the end. Each new code first clears anything stray clicks already typed. Your PC keyboard's number keys and Enter work too. iDesktop does not read or save your passcode.
 
 ### Lite mode
 

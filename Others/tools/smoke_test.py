@@ -46,6 +46,69 @@ def winshape_minimized_layout_is_deferred():
     assert result == {"ok": True, "deferred": True}
 
 
+def keyboard_capture_blocks_win_l_without_command_capture():
+    import ctypes
+    from unittest.mock import call, patch
+
+    from idesktop import keyboard_capture
+
+    hook = keyboard_capture
+    original_locked = hook.locked
+    try:
+        hook.pressed.clear()
+        hook.translated_win_keys.clear()
+        hook.blocked_host_shortcut_keys.clear()
+        hook.locked = False
+
+        def send(vk, message):
+            event = hook.KBDLLHOOKSTRUCT(vkCode=vk)
+            return hook.hook(0, message, ctypes.addressof(event))
+
+        with patch.object(hook, "viewer_is_foreground", return_value=True), \
+                patch.object(hook.user32, "keybd_event") as keybd_event, \
+                patch.object(hook.user32, "CallNextHookEx", return_value=0):
+            assert send(0x5B, hook.WM_KEYDOWN) == 0
+            assert send(hook.VK_L, hook.WM_KEYDOWN) == 1
+            assert send(hook.VK_L, hook.WM_KEYUP) == 1
+            assert send(0x5B, hook.WM_KEYUP) == 0
+
+            hook.pressed.clear()
+            hook.blocked_host_shortcut_keys.clear()
+            assert send(hook.VK_L, hook.WM_KEYDOWN) == 0
+            assert send(0x5C, hook.WM_KEYDOWN) == 1
+            assert send(0x5C, hook.WM_KEYUP) == 1
+            assert send(hook.VK_L, hook.WM_KEYUP) == 0
+            keybd_event.assert_not_called()
+
+            hook.pressed.clear()
+            hook.blocked_host_shortcut_keys.clear()
+            hook.locked = True
+            assert send(0x5B, hook.WM_KEYDOWN) == 1
+            assert send(hook.VK_L, hook.WM_KEYDOWN) == 0
+            assert send(hook.VK_L, hook.WM_KEYUP) == 0
+            assert send(0x5B, hook.WM_KEYUP) == 1
+            assert keybd_event.call_args_list == [
+                call(
+                    hook.WIN_TO_COMMAND_KEY[0x5B],
+                    hook.user32.MapVirtualKeyW(hook.WIN_TO_COMMAND_KEY[0x5B], hook.MAPVK_VK_TO_VSC),
+                    0,
+                    0,
+                ),
+                call(
+                    hook.WIN_TO_COMMAND_KEY[0x5B],
+                    hook.user32.MapVirtualKeyW(hook.WIN_TO_COMMAND_KEY[0x5B], hook.MAPVK_VK_TO_VSC),
+                    hook.KEYEVENTF_KEYUP,
+                    0,
+                ),
+            ]
+            assert hook.user32.MapVirtualKeyW(hook.WIN_TO_COMMAND_KEY[0x5B], hook.MAPVK_VK_TO_VSC) != 0
+    finally:
+        hook.locked = original_locked
+        hook.pressed.clear()
+        hook.translated_win_keys.clear()
+        hook.blocked_host_shortcut_keys.clear()
+
+
 def native_patches_apply():
     from pymobiledevice3.remote.core_device import screen_stream as ss
 
@@ -750,6 +813,7 @@ def splash_native_taskbar_minimize():
 
 check("winshape without a window", winshape_without_window)
 check("minimized window layout is deferred", winshape_minimized_layout_is_deferred)
+check("Windows Win+L is blocked when Command capture is off", keyboard_capture_blocks_win_l_without_command_capture)
 check("native patches apply", native_patches_apply)
 check("LAN share proxy routing and token checks", lan_share_proxy_rules)
 check("AirPlay H.264 relay contract", airplay_rtp_relay_contract)

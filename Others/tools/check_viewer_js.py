@@ -38,7 +38,7 @@ cutout_checks = {
     ),
     "PiP cutout state follows the toggle": (
         re.search(
-            r"pipDoc\.body\.replaceChildren\(stage, extPhone, homeBar, extCtl\);\s*updateNotchState\(\);",
+            r"pipDoc\.body\.replaceChildren\(stage, extPhone, passkeysKeyboard, homeBar, extCtl\);\s*updateNotchState\(\);",
             viewer_layer.BODY_INJECT,
         )
         is not None
@@ -61,6 +61,13 @@ floating_control_checks = {
 }
 missing.extend(name for name, present in floating_control_checks.items() if not present)
 centering_checks = {
+    "desktop viewer is constrained to the dynamic viewport": (
+        "@media (min-width: 901px) {" in viewer_layer.HEAD_INJECT
+        and "html, body { height:100%; min-height:0; overflow:hidden }" in viewer_layer.HEAD_INJECT
+        and "body { height:100vh; height:100dvh }" in viewer_layer.HEAD_INJECT
+        and "#workspace, #stage-wrap { min-height:0 }" in viewer_layer.HEAD_INJECT
+        and ".tray .tray-content { max-height:calc(100dvh - 110px) }" in viewer_layer.HEAD_INJECT
+    ),
     "stage shifted to center between unequal panels": (
         "function stageCenterOffset(leftWidth, rightWidth)" in viewer_layer.BODY_INJECT
         and "stageWrap.style.setProperty('--ext-center-shift', stageCenterOffset(...trayWidths) + 'px')" in viewer_layer.BODY_INJECT
@@ -74,8 +81,8 @@ centering_checks = {
         and "#stage-wrap { justify-content:safe center }" in viewer_layer.HEAD_INJECT
     ),
     "desktop auto-fit uses the stage's actual available height": (
-        "stageCanvasAvailableHeight(stageWrap.clientHeight, bottom, stagePaddingTop, stagePaddingBottom, stageGap)"
-        in viewer_layer.BODY_INJECT
+        "stageCanvasAvailableHeight(stageWrap.clientHeight, bottom, stagePaddingTop," in viewer_layer.BODY_INJECT
+        and "stagePaddingBottom, stageGap);" in viewer_layer.BODY_INJECT
     ),
     "panel resizing recalculates stage centering": (
         "new ResizeObserver(() => window.fitCanvasToViewport())" in viewer_layer.BODY_INJECT
@@ -142,11 +149,85 @@ keymap_checks = {
         "if (e.key === '?' || e.ctrlKey || e.altKey || e.metaKey)" in viewer_layer.BODY_INJECT
         and "keyPanel.contains(activeElement)" in viewer_layer.BODY_INJECT
     ),
+    "Windows keys map to Command instead of Alt": (
+        "CODE_TO_HID.F13 = 0xE3; CODE_TO_HID.F14 = 0xE7;" in viewer_layer.BODY_INJECT
+        and "CODE_TO_HID.AltLeft" not in viewer_layer.BODY_INJECT
+        and "CODE_TO_HID.AltRight" not in viewer_layer.BODY_INJECT
+    ),
     "single-finger limit is communicated": (
         "Native touch supports one finger at a time." in viewer_layer.BODY_INJECT
     ),
 }
 missing.extend(name for name, present in keymap_checks.items() if not present)
+passcode_control_checks = {
+    "Passcode and both keyboard controls are exposed in Controls": (
+        "['pin', 'Passcode', openPasscode]" in viewer_layer.BODY_INJECT
+        and "['kbd', 'On screen Keyboard', () => toggleKeyboard()]" in viewer_layer.BODY_INJECT
+        and "['passkeys', 'Passkeys', togglePasskeysKeyboard]" in viewer_layer.BODY_INJECT
+    ),
+    "Passcode and both keyboard controls are exposed in their viewer controls": (
+        "const entryButtons = [" in viewer_layer.BODY_INJECT
+        and "['Passcode', openPasscode," in viewer_layer.BODY_INJECT
+        and "['On screen Keyboard', () => toggleKeyboard()," in viewer_layer.BODY_INJECT
+        and "['Passkeys', togglePasskeysKeyboard," in viewer_layer.BODY_INJECT
+        and "b.addEventListener('click', fn);" in viewer_layer.BODY_INJECT
+        and "onScreenKeyboardButton = b;" in viewer_layer.BODY_INJECT
+        and "const deviceScreenshotButton = document.getElementById('screenshot');" in viewer_layer.BODY_INJECT
+        and "deviceScreenshotButton.after(b);" in viewer_layer.BODY_INJECT
+        and "row.prepend(b);" in viewer_layer.BODY_INJECT
+    ),
+    "On screen Keyboard toggles the iPhone software keyboard": (
+        "body: JSON.stringify({name: 'keyboard'})" in viewer_layer.BODY_INJECT
+        and "deviceScreenshotButton.after(b);" in viewer_layer.BODY_INJECT
+        and "keyboardToggleOn = !keyboardToggleOn;" in viewer_layer.BODY_INJECT
+        and "onScreenKeyboardButton.classList.toggle('ext-toggle-on', keyboardToggleOn);" in viewer_layer.BODY_INJECT
+        and "pill.el.classList.toggle('on', keyboardToggleOn);" in viewer_layer.BODY_INJECT
+        and "aria-pressed', pressed" in viewer_layer.BODY_INJECT
+        and "Toggling it on the iPhone may desynchronize this indicator." in viewer_layer.BODY_INJECT
+        and "e.key.toLowerCase() === 'k'" not in viewer_layer.BODY_INJECT
+    ),
+    "Passkeys sends custom keyboard input to the focused phone field": (
+        "id = 'ext-passkeys'" in viewer_layer.BODY_INJECT
+        and "const alphaRows = [" in viewer_layer.BODY_INJECT
+        and "const symbolRows = [" in viewer_layer.BODY_INJECT
+        and "const moreSymbolRows = [" in viewer_layer.BODY_INJECT
+        and "await sendPasskeysCharacter(character, passkeysShift);" in viewer_layer.BODY_INJECT
+        and "else if (key.action === 'primarySymbols')" in viewer_layer.BODY_INJECT
+        and "else if (key.action === 'letters')" in viewer_layer.BODY_INJECT
+        and "key.value.toUpperCase()" in viewer_layer.BODY_INJECT
+        and "passkeysCapsLock ? 'Caps Lock on' : passkeysShift ? 'Shift on' : 'Shift off'" in viewer_layer.BODY_INJECT
+        and "if (passkeysShift && !passkeysCapsLock)" in viewer_layer.BODY_INJECT
+        and "fetch('/key', {method: 'POST'" in viewer_layer.BODY_INJECT
+        and "it does not access saved Apple Passkeys" in viewer_layer.BODY_INJECT
+    ),
+    "Shift sends the modifier before its character and shows its active state": (
+        "function sendPasskeysCharacter(character, shifted)" in viewer_layer.BODY_INJECT
+        and "usages.includes(HID_SHIFT)" in viewer_layer.BODY_INJECT
+        and "hidKeys([HID_SHIFT], false).then(() => hidKeys(usages))" in viewer_layer.BODY_INJECT
+        and '.ext-passkeys-key[aria-pressed="true"]' in viewer_layer.HEAD_INJECT
+        and ".ext-passkeys-key.caps-lock" in viewer_layer.HEAD_INJECT
+        and "button.classList.toggle('caps-lock', passkeysCapsLock)" in viewer_layer.BODY_INJECT
+    ),
+    "custom keyboard overlays the phone in Classic, Floating Phone, and PiP": (
+        "window.__extPlaceOverlays = () => { prev?.(); if (passkeysShown) positionPasskeysKeyboard(); };" in viewer_layer.BODY_INJECT
+        and "moveIntoPip(passkeysKeyboard, pipDoc.body);" in viewer_layer.BODY_INJECT
+        and "pipDoc.body.replaceChildren(stage, extPhone, passkeysKeyboard, homeBar, extCtl);" in viewer_layer.BODY_INJECT
+        and "const height = Math.min(r.height, passkeysKeyboardHeight(r.height));" in viewer_layer.BODY_INJECT
+        and "top: r.bottom - height + 'px'" in viewer_layer.BODY_INJECT
+        and "if (passkeysShown) positionPasskeysKeyboard();" in viewer_layer.BODY_INJECT
+    ),
+    "custom keyboard uses a compact native-style top bar": (
+        "#ext-passkeys-head::before" in viewer_layer.HEAD_INJECT
+        and 'aria-label="Hide custom keyboard"' in viewer_layer.BODY_INJECT
+        and "<strong>Passkeys</strong>" not in viewer_layer.BODY_INJECT
+    ),
+    "Passcode opens the custom keypad without waking the phone": (
+        "const needsPasscode = phoneLocked || (auto.wanted && auto.running && !wdaOk);" in viewer_layer.BODY_INJECT
+        and "showPin(true, needsPasscode);" in viewer_layer.BODY_INJECT
+        and "if (needsPasscode) wakePasscodeScreen();" not in viewer_layer.BODY_INJECT
+    ),
+}
+missing.extend(name for name, present in passcode_control_checks.items() if not present)
 fullscreen_checks = {
     "Big Screen supports browser fullscreen APIs and reports failures": (
         "root.requestFullscreen || root.webkitRequestFullscreen" in viewer_layer.BODY_INJECT
@@ -272,7 +353,7 @@ share_checks = {
         and "moveIntoPip(paused, extBezel)" in viewer_layer.BODY_INJECT
         and "pipBody.classList.toggle('ext-basic-on', on)" in viewer_layer.BODY_INJECT
         and "for (const button of hardwareButtons) moveIntoPip(button, extPhone)" in viewer_layer.BODY_INJECT
-        and "pipDoc.body.replaceChildren(stage, extPhone, homeBar, extCtl)" in viewer_layer.BODY_INJECT
+        and "pipDoc.body.replaceChildren(stage, extPhone, passkeysKeyboard, homeBar, extCtl)" in viewer_layer.BODY_INJECT
         and "place(extPhone, X, OY, frame.pw, frame.ph, frame.R)" in viewer_layer.BODY_INJECT
         and "place(extBezel, frame.RIM, frame.RIM" in viewer_layer.BODY_INJECT
         and "originalHardwareStyles = new Map" in viewer_layer.BODY_INJECT
@@ -351,6 +432,180 @@ share_checks = {
 missing.extend(name for name, present in share_checks.items() if not present)
 if missing:
     print("viewer cutout wiring missing: " + ", ".join(missing))
+    sys.exit(1)
+
+open_passcode_function = extract_js_function("openPasscode")
+if not open_passcode_function:
+    print("viewer passcode action is missing")
+    sys.exit(1)
+passcode_action_test = """
+const assert = require('node:assert/strict');
+let phoneLocked = true, auto = {wanted: false, running: false}, wdaOk = true;
+let shown = null, wakes = 0;
+const showPin = (on, automatic) => { shown = [on, automatic]; };
+const wakePasscodeScreen = () => { wakes++; };
+"""
+result = subprocess.run(
+    [
+        "node", "-e",
+        passcode_action_test + "\n" + open_passcode_function
+        + "\nopenPasscode();"
+        + "\nassert.deepEqual(shown, [true, true]);"
+        + "\nassert.equal(wakes, 0);"
+        + "\nphoneLocked = false; shown = null; openPasscode();"
+        + "\nassert.deepEqual(shown, [true, false]);"
+        + "\nassert.equal(wakes, 0);",
+    ],
+    capture_output=True,
+    text=True,
+)
+if result.returncode:
+    print(result.stderr)
+    sys.exit(1)
+
+character_map = re.search(
+    r"  const HID_CHARACTER_MAP = \{.*?\n  \};",
+    viewer_layer.BODY_INJECT,
+    re.S,
+)
+passkeys_report_function = extract_js_function("passkeysKeyReport")
+send_passkeys_character_function = extract_js_function("sendPasskeysCharacter")
+if not character_map or not passkeys_report_function or not send_passkeys_character_function:
+    print("custom keyboard HID mapping is missing")
+    sys.exit(1)
+passkeys_report_test = """
+const assert = require('node:assert/strict');
+const HID_DIGIT = {1: 0x1E, 2: 0x1F, 3: 0x20, 4: 0x21, 5: 0x22, 6: 0x23, 7: 0x24, 8: 0x25, 9: 0x26, 0: 0x27};
+const HID_SHIFT = 0xE1;
+"""
+result = subprocess.run(
+    [
+        "node", "-e",
+        passkeys_report_test + "\n" + character_map.group(0) + "\n" + passkeys_report_function
+        + "\n" + send_passkeys_character_function
+        + "\nassert.deepEqual(passkeysKeyReport('a', false), [0x04]);"
+        + "\nassert.deepEqual(passkeysKeyReport('a', true), [HID_SHIFT, 0x04]);"
+        + "\nassert.deepEqual(passkeysKeyReport('0', false), [0x27]);"
+        + "\nassert.deepEqual(passkeysKeyReport('?', false), [HID_SHIFT, 0x38]);"
+        + "\nassert.throws(() => passkeysKeyReport(' ', false), /Unsupported keyboard character/);"
+        + "\nconst heldReports = []; async function hidKeys(usages, releaseAfter = true) { heldReports.push([usages, releaseAfter]); }"
+        + "\n(async () => { await sendPasskeysCharacter('a', true);"
+        + "\nassert.deepEqual(heldReports, [[[HID_SHIFT], false], [[HID_SHIFT, 0x04], true]]);"
+        + "\nheldReports.length = 0; await sendPasskeysCharacter('?', false);"
+        + "\nassert.deepEqual(heldReports, [[[HID_SHIFT], false], [[HID_SHIFT, 0x38], true]]); })();",
+    ],
+    capture_output=True,
+    text=True,
+)
+if result.returncode:
+    print(result.stderr)
+    sys.exit(1)
+
+shift_toggle_function = extract_js_function("togglePasskeysShift")
+if not shift_toggle_function:
+    print("custom keyboard Shift/Caps Lock toggle is missing")
+    sys.exit(1)
+shift_toggle_test = """
+const assert = require('node:assert/strict');
+let passkeysShift = false, passkeysCapsLock = false, lastShiftTapAt = 0;
+"""
+result = subprocess.run(
+    [
+        "node", "-e",
+        shift_toggle_test + "\n" + shift_toggle_function
+        + "\ntogglePasskeysShift(1000); assert.equal(passkeysShift, true); assert.equal(passkeysCapsLock, false);"
+        + "\ntogglePasskeysShift(1250); assert.equal(passkeysShift, true); assert.equal(passkeysCapsLock, true);"
+        + "\ntogglePasskeysShift(2000); assert.equal(passkeysShift, false); assert.equal(passkeysCapsLock, false);"
+        + "\ntogglePasskeysShift(3000); togglePasskeysShift(3600);"
+        + "\nassert.equal(passkeysShift, false); assert.equal(passkeysCapsLock, false);",
+    ],
+    capture_output=True,
+    text=True,
+)
+if result.returncode:
+    print(result.stderr)
+    sys.exit(1)
+
+hid_keys_function = extract_js_function("hidKeys")
+if not hid_keys_function:
+    print("custom keyboard HID sender is missing")
+    sys.exit(1)
+hid_keys_test = """
+const assert = require('node:assert/strict');
+const HID_SHIFT = 0xE1;
+let keyChain = Promise.resolve(), failFirst = false;
+const sent = [], reports = [], toasts = [];
+const sleep = async () => {};
+const report = (message) => reports.push(message);
+const toast = (message) => toasts.push(message);
+async function fetch(path, options) {
+  sent.push(JSON.parse(options.body).usages);
+  return {ok: !(failFirst && sent.length === 1), status: 500};
+}
+"""
+result = subprocess.run(
+    [
+        "node", "-e",
+        hid_keys_test + "\n" + hid_keys_function + "\n(async () => {"
+        + "\nawait hidKeys([0x04]);"
+        + "\nassert.deepEqual(sent, [[0x04], []]);"
+        + "\nsent.length = 0; await hidKeys([HID_SHIFT], false);"
+        + "\nassert.deepEqual(sent, [[HID_SHIFT]]);"
+        + "\nsent.length = 0; failFirst = true;"
+        + "\nawait hidKeys([0x05]);"
+        + "\nassert.deepEqual(sent, [[0x05], []]);"
+        + "\nassert.equal(reports.length, 1); assert.equal(toasts.length, 1);"
+        + "\n})();",
+    ],
+    capture_output=True,
+    text=True,
+)
+if result.returncode:
+    print(result.stderr)
+    sys.exit(1)
+
+keyboard_refresh_function = extract_js_function("refreshKeyboardToggle")
+if not keyboard_refresh_function:
+    print("on-screen keyboard toggle indicator is missing")
+    sys.exit(1)
+keyboard_refresh_test = """
+const assert = require('node:assert/strict');
+const makeElement = () => {
+  const classes = new Set();
+  const attributes = {};
+  return {
+    classList: {toggle(name, on) { on ? classes.add(name) : classes.delete(name); },
+                contains(name) { return classes.has(name); }},
+    setAttribute(name, value) { attributes[name] = value; },
+    getAttribute(name) { return attributes[name]; },
+    attributes,
+  };
+};
+let keyboardToggleOn = false;
+const onScreenKeyboardButton = makeElement();
+const pill = {icon: 'kbd', el: makeElement()};
+const pills = [pill];
+"""
+result = subprocess.run(
+    [
+        "node", "-e",
+        keyboard_refresh_test + "\n" + keyboard_refresh_function
+        + "\nrefreshKeyboardToggle();"
+        + "\nassert.equal(onScreenKeyboardButton.classList.contains('ext-toggle-on'), false);"
+        + "\nassert.equal(pill.el.classList.contains('on'), false);"
+        + "\nkeyboardToggleOn = true; refreshKeyboardToggle();"
+        + "\nassert.equal(onScreenKeyboardButton.classList.contains('ext-toggle-on'), true);"
+        + "\nassert.equal(pill.el.classList.contains('on'), true);"
+        + "\nassert.equal(onScreenKeyboardButton.getAttribute('aria-pressed'), 'true');"
+        + "\nassert.match(onScreenKeyboardButton.title, /assumed on/);"
+        + "\nkeyboardToggleOn = false; refreshKeyboardToggle();"
+        + "\nassert.equal(pill.el.classList.contains('on'), false);",
+    ],
+    capture_output=True,
+    text=True,
+)
+if result.returncode:
+    print(result.stderr)
     sys.exit(1)
 
 notch_state_function = extract_js_function("updateNotchState")
